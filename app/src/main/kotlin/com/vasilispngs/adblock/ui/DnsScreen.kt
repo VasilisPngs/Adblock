@@ -680,14 +680,13 @@ private fun UrlDialog(
     val url = dohUrl(state.text.toString())
     val focus = remember { FocusRequester() }
 
-    LaunchedEffect(Unit) { focus.requestFocus() }
-
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
             TextButton(onClick = { url?.let(onSave) }, enabled = url != null, shapes = ButtonDefaults.shapes()) {
                 Text(text = stringResource(R.string.save))
             }
+            LaunchedEffect(Unit) { focus.requestFocus() }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
