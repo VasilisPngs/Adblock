@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.graphics.get
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.window.core.layout.WindowSizeClass
 import com.vasilispngs.adblock.R
 import com.vasilispngs.adblock.data.ErrorCode
@@ -74,9 +75,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowWindowManagerGlobal
-import org.robolectric.util.ReflectionHelpers
-import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -429,7 +427,7 @@ class DnsScreenTest {
     @Test
     @Config(qualifiers = "w960dp-h540dp-television")
     fun `focuses the active theme option in the dialog on television`() {
-        setTouchMode(false)
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         try {
             show(DnsUiState(url = SERVER), keyboard = true)
 
@@ -440,7 +438,7 @@ class DnsScreenTest {
 
             compose.onNode(hasText(string(R.string.theme_system)) and hasAnyAncestor(isDialog())).assertIsFocused()
         } finally {
-            setTouchMode(true)
+            InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
         }
     }
 
@@ -629,14 +627,6 @@ class DnsScreenTest {
     }
 
     private fun string(@StringRes id: Int, vararg args: Any): String = context.getString(id, *args)
-
-    private fun setTouchMode(inTouchMode: Boolean) {
-        ReflectionHelpers.callStaticMethod<Unit>(
-            ShadowWindowManagerGlobal::class.java,
-            "setInTouchMode",
-            ClassParameter.from(Boolean::class.javaPrimitiveType, inTouchMode)
-        )
-    }
 
     private companion object {
         const val CORNER_INSET = 3
