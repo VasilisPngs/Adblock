@@ -36,6 +36,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -73,6 +74,9 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowWindowManagerGlobal
+import org.robolectric.util.ReflectionHelpers
+import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -406,7 +410,7 @@ class DnsScreenTest {
         val attributes = (dialog.parent as DialogWindowProvider).window.attributes
         val blur = context.getSystemService(WindowManager::class.java).isCrossWindowBlurEnabled
         assertTrue(attributes.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND != 0)
-        assertEquals(with(Density(context)) { 10.dp.roundToPx() }, attributes.blurBehindRadius)
+        assertEquals(with(Density(context)) { 15.dp.roundToPx() }, attributes.blurBehindRadius)
         assertEquals(if (blur) 0.2f else Color.Black.copy(alpha = 0.32f).alpha, attributes.dimAmount, 0f)
     }
 
@@ -420,6 +424,24 @@ class DnsScreenTest {
         compose.onNodeWithText(string(R.string.theme_dark)).performClick()
 
         assertEquals(listOf(ThemeMode.Dark), themes)
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-television")
+    fun `focuses the active theme option in the dialog on television`() {
+        setTouchMode(false)
+        try {
+            show(DnsUiState(url = SERVER), keyboard = true)
+
+            compose.onNode(tab(R.string.settings)).requestFocus()
+            compose.onNode(tab(R.string.settings)).performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.onNodeWithText(string(R.string.theme)).requestFocus()
+            compose.onNodeWithText(string(R.string.theme)).performKeyInput { pressKey(Key.DirectionCenter) }
+
+            compose.onNode(hasText(string(R.string.theme_system)) and hasAnyAncestor(isDialog())).assertIsFocused()
+        } finally {
+            setTouchMode(true)
+        }
     }
 
     @Test
@@ -607,6 +629,14 @@ class DnsScreenTest {
     }
 
     private fun string(@StringRes id: Int, vararg args: Any): String = context.getString(id, *args)
+
+    private fun setTouchMode(inTouchMode: Boolean) {
+        ReflectionHelpers.callStaticMethod<Unit>(
+            ShadowWindowManagerGlobal::class.java,
+            "setInTouchMode",
+            ClassParameter.from(Boolean::class.javaPrimitiveType, inTouchMode)
+        )
+    }
 
     private companion object {
         const val CORNER_INSET = 3
