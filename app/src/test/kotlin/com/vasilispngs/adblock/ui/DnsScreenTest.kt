@@ -477,8 +477,9 @@ class DnsScreenTest {
         show(DnsUiState(url = SERVER))
 
         openSettings()
-        compose.onNodeWithText(string(R.string.self_update_downloading, 42)).assertIsDisplayed()
-        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo(0.42f, 0f..1f))).assertIsDisplayed()
+        val label = compose.onNodeWithText(string(R.string.self_update_downloading, 42), useUnmergedTree = true).assertIsDisplayed().getBoundsInRoot()
+        val progress = compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo(0.42f, 0f..1f)), useUnmergedTree = true).assertIsDisplayed().getBoundsInRoot()
+        assertEquals(8.dp, (progress.top + progress.bottom) / 2 - 5.dp - label.bottom)
         compose.onNodeWithText(string(R.string.self_update_available)).performClick()
 
         assertEquals(0, appUpdates)

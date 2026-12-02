@@ -25,6 +25,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -86,6 +88,7 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -101,6 +104,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -120,6 +124,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -371,8 +377,8 @@ internal fun DnsScreen(
                 Scaffold(
                     topBar = {
                         TopAppBar(
-                            title = { Text(text = stringResource(TopLevelItems.getValue(screen).labelRes)) },
-                            windowInsets = TopAppBarDefaults.windowInsets.add(overscan.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+                            title = { Text(text = stringResource(TopLevelItems.getValue(screen).labelRes), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            windowInsets = TopAppBarDefaults.windowInsets.add(overscan.only(WindowInsetsSides.Top + WindowInsetsSides.End)),
                             contentPadding = PaddingValues(horizontal = sideMargin - CompactMargin),
                             scrollBehavior = scrollBehavior
                         )
@@ -380,34 +386,43 @@ internal fun DnsScreen(
                     snackbarHost = { if (screen == current) SnackbarHost(hostState = snackbarHostState) },
                     contentWindowInsets = contentInsets
                 ) { padding ->
+                    val density = LocalDensity.current
                     val contentPadding = PaddingValues(
                         start = padding.calculateStartPadding(layoutDirection) + sideMargin,
                         top = padding.calculateTopPadding(),
                         end = padding.calculateEndPadding(layoutDirection) + sideMargin,
                         bottom = padding.calculateBottomPadding() + margin
                     )
-                    when (screen) {
-                        Screen.Home -> HomeView(
-                            listState = homeListState,
-                            nestedScroll = scrollBehavior.nestedScrollConnection,
-                            focus = homeFocus,
-                            contentPadding = contentPadding,
-                            uiState = uiState,
-                            onEnabledChange = { enabled -> if (enabled && uiState.url.isEmpty()) editing = true else onEnabledChange(enabled) },
-                            onUrl = { editing = true },
-                            onPrivateDns = onPrivateDns,
-                            onVpnSettings = onVpnSettings
-                        )
-                        Screen.Settings -> SettingsView(
-                            listState = settingsListState,
-                            nestedScroll = scrollBehavior.nestedScrollConnection,
-                            focus = settingsFocus,
-                            contentPadding = contentPadding,
-                            themeMode = themeMode,
-                            onTheme = { themeDialog = true },
-                            selfUpdate = selfUpdate,
-                            onUpdateApp = onUpdateApp
-                        )
+                    val platformScroll = LocalBringIntoViewSpec.current
+                    val focusScroll = remember(platformScroll, density) { FocusScroll(platformScroll, density) }
+                    SideEffect { focusScroll.padding = contentPadding }
+
+                    CompositionLocalProvider(LocalBringIntoViewSpec provides focusScroll) {
+                        when (screen) {
+                            Screen.Home -> HomeView(
+                                listState = homeListState,
+                                barState = homeBarState,
+                                nestedScroll = scrollBehavior.nestedScrollConnection,
+                                focus = homeFocus,
+                                contentPadding = contentPadding,
+                                uiState = uiState,
+                                onEnabledChange = { enabled -> if (enabled && uiState.url.isEmpty()) editing = true else onEnabledChange(enabled) },
+                                onUrl = { editing = true },
+                                onPrivateDns = onPrivateDns,
+                                onVpnSettings = onVpnSettings
+                            )
+                            Screen.Settings -> SettingsView(
+                                listState = settingsListState,
+                                barState = settingsBarState,
+                                nestedScroll = scrollBehavior.nestedScrollConnection,
+                                focus = settingsFocus,
+                                contentPadding = contentPadding,
+                                themeMode = themeMode,
+                                onTheme = { themeDialog = true },
+                                selfUpdate = selfUpdate,
+                                onUpdateApp = onUpdateApp
+                            )
+                        }
                     }
                 }
             }
@@ -446,6 +461,7 @@ internal fun DnsScreen(
 @Composable
 private fun HomeView(
     listState: LazyListState,
+    barState: TopAppBarState,
     nestedScroll: NestedScrollConnection,
     focus: FocusRequester,
     contentPadding: PaddingValues,
@@ -455,6 +471,7 @@ private fun HomeView(
     onPrivateDns: () -> Unit,
     onVpnSettings: () -> Unit
 ) {
+    val reveal = rememberTopReveal(listState, barState)
     val on = uiState.tunnel != TunnelState.Off
     val alwaysOnShown = uiState.vpnSettings && uiState.tunnel == TunnelState.On
     val lockdown = uiState.tunnel == TunnelState.Lockdown
@@ -477,7 +494,7 @@ private fun HomeView(
                 SegmentedListItem(
                     checked = true,
                     onCheckedChange = { onVpnSettings() },
-                    modifier = Modifier.semantics { role = Role.Switch },
+                    modifier = reveal.modifier.semantics { role = Role.Switch },
                     shapes = ListItemDefaults.segmentedShapes(0, count),
                     colors = listItemColors(),
                     supportingContent = supporting,
@@ -488,7 +505,7 @@ private fun HomeView(
                 SegmentedListItem(
                     checked = on,
                     onCheckedChange = onEnabledChange,
-                    modifier = Modifier.semantics { role = Role.Switch },
+                    modifier = reveal.modifier.semantics { role = Role.Switch },
                     shapes = ListItemDefaults.segmentedShapes(0, count),
                     colors = listItemColors(),
                     supportingContent = supporting,
@@ -588,6 +605,7 @@ private fun HomeView(
 @Composable
 private fun SettingsView(
     listState: LazyListState,
+    barState: TopAppBarState,
     nestedScroll: NestedScrollConnection,
     focus: FocusRequester,
     contentPadding: PaddingValues,
@@ -596,6 +614,7 @@ private fun SettingsView(
     selfUpdate: SelfUpdate,
     onUpdateApp: () -> Unit
 ) {
+    val reveal = rememberTopReveal(listState, barState)
     LazyColumn(
         state = listState,
         modifier = Modifier
@@ -608,7 +627,7 @@ private fun SettingsView(
     ) {
         if (selfUpdate != SelfUpdate.Idle) {
             item(key = "app-update") {
-                AppUpdateItem(status = selfUpdate, onUpdate = onUpdateApp)
+                AppUpdateItem(status = selfUpdate, onUpdate = onUpdateApp, modifier = reveal.modifier)
             }
         }
 
@@ -621,6 +640,7 @@ private fun SettingsView(
                 onClick = onTheme,
                 shapes = ListItemDefaults.segmentedShapes(0, 1),
                 colors = listItemColors(),
+                modifier = if (selfUpdate == SelfUpdate.Idle) reveal.modifier else Modifier,
                 supportingContent = { Text(text = stringResource(themeMode.labelRes)) }
             ) {
                 Text(text = stringResource(R.string.theme))
@@ -635,14 +655,14 @@ private fun AppUpdateItem(status: SelfUpdate, onUpdate: () -> Unit, modifier: Mo
     val headline = @Composable { Text(text = stringResource(R.string.self_update_available)) }
     val supporting = @Composable {
         when (status) {
-            is SelfUpdate.Downloading -> Column {
+            is SelfUpdate.Downloading -> Column(verticalArrangement = Arrangement.spacedBy(SmallSpacing)) {
                 Text(
                     text = stringResource(R.string.self_update_downloading, (status.progress * 100).roundToInt()),
                     style = LocalTextStyle.current.copy(fontFeatureSettings = TABULAR_FIGURES)
                 )
                 LinearWavyProgressIndicator(progress = { status.progress }, modifier = Modifier.fillMaxWidth())
             }
-            SelfUpdate.Installing -> Column {
+            SelfUpdate.Installing -> Column(verticalArrangement = Arrangement.spacedBy(SmallSpacing)) {
                 Text(text = stringResource(R.string.self_update_installing))
                 LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
@@ -793,10 +813,32 @@ private fun predictiveBackTransition() =
     (fadeIn(tween(easing = PredictiveBackEnterFade)) + scaleIn(tween(easing = PredictiveBackEasing), PREDICTIVE_BACK_ENTER_SCALE))
         .togetherWith(fadeOut(tween(easing = PredictiveBackExitFade)) + scaleOut(tween(easing = PredictiveBackEasing), PREDICTIVE_BACK_EXIT_SCALE))
 
+private class TopReveal(scope: CoroutineScope, listState: LazyListState, barState: TopAppBarState) {
+    val modifier = Modifier.onFocusEvent { state ->
+        if (state.hasFocus) scope.reveal(listState, barState)
+    }
+}
+
+@Composable
+private fun rememberTopReveal(listState: LazyListState, barState: TopAppBarState): TopReveal {
+    val scope = rememberCoroutineScope()
+    return remember(listState, barState, scope) { TopReveal(scope, listState, barState) }
+}
+
 private fun CoroutineScope.reveal(listState: LazyListState, barState: TopAppBarState) {
     launch {
         listState.animateScrollToItem(0)
         barState.contentOffset = 0f
+    }
+}
+
+private class FocusScroll(private val platform: BringIntoViewSpec, private val density: Density) : BringIntoViewSpec {
+    var padding = PaddingValues()
+
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val top = with(density) { padding.calculateTopPadding().toPx() }
+        val bottom = with(density) { padding.calculateBottomPadding().toPx() }
+        return platform.calculateScrollDistance(offset - top, size, containerSize - top - bottom)
     }
 }
 
