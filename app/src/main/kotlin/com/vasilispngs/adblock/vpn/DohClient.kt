@@ -70,7 +70,8 @@ class DohClient(private val engine: HttpEngine, private val timeoutMillis: Long 
     }
 
     private class Exchange(private val query: ByteArray, private val onResult: (DohResult) -> Unit) : UrlRequest.Callback {
-        private val body = ByteArrayOutputStream()
+        private var first: ByteArray? = null
+        private var body: ByteArrayOutputStream? = null
         private val buffer = ByteBuffer.allocateDirect(READ_SIZE)
         private val done = AtomicBoolean()
         private var result: DohResult = DohResult.Failed
@@ -90,8 +91,14 @@ class DohClient(private val engine: HttpEngine, private val timeoutMillis: Long 
             if (done.compareAndSet(false, true)) onResult(outcome)
         }
 
-        override fun onRedirectReceived(request: UrlRequest, info: UrlResponseInfo, newLocationUrl: String) =
-            request.followRedirect()
+        override fun onRedirectReceived(request: UrlRequest, info: UrlResponseInfo, newLocationUrl: String) {
+            if (dohUrl(newLocationUrl) != null) {
+                request.followRedirect()
+            } else {
+                result = DohResult.Rejected(info.httpStatusCode)
+                request.cancel()
+            }
+        }
 
         override fun onResponseStarted(request: UrlRequest, info: UrlResponseInfo) {
             if (info.httpStatusCode == HTTP_OK) {
@@ -104,12 +111,31 @@ class DohClient(private val engine: HttpEngine, private val timeoutMillis: Long 
 
         override fun onReadCompleted(request: UrlRequest, info: UrlResponseInfo, byteBuffer: ByteBuffer) {
             byteBuffer.flip()
-            body.write(ByteArray(byteBuffer.remaining()).also(byteBuffer::get))
+            val chunk = ByteArray(byteBuffer.remaining()).also(byteBuffer::get)
             byteBuffer.clear()
-            if (body.size() > MAX_DNS_MESSAGE) request.cancel() else request.read(byteBuffer)
+            val totalSize = when {
+                body != null -> {
+                    body!!.write(chunk)
+                    body!!.size()
+                }
+                first == null -> {
+                    first = chunk
+                    chunk.size
+                }
+                else -> {
+                    val out = ByteArrayOutputStream(first!!.size + chunk.size)
+                    out.write(first!!)
+                    out.write(chunk)
+                    first = null
+                    body = out
+                    out.size()
+                }
+            }
+            if (totalSize > MAX_DNS_MESSAGE) request.cancel() else request.read(byteBuffer)
         }
 
-        override fun onSucceeded(request: UrlRequest, info: UrlResponseInfo) = finish(dnsAnswer(query, body.toByteArray()))
+        override fun onSucceeded(request: UrlRequest, info: UrlResponseInfo) =
+            finish(dnsAnswer(query, body?.toByteArray() ?: first ?: ByteArray(0)))
 
         override fun onFailed(request: UrlRequest, info: UrlResponseInfo?, error: HttpException) =
             finish(DohResult.Unreachable(error.errorCode()))

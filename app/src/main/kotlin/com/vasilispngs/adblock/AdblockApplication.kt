@@ -29,7 +29,7 @@ class AdblockApplication : Application() {
 }
 
 class AppContainer(context: Context) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val http = HttpEngine.Builder(context)
         .setStoragePath(context.cacheDir.resolve(HTTP_STORAGE).apply { mkdirs() }.path)
         .setEnableHttpCache(HttpEngine.Builder.HTTP_CACHE_DISK_NO_HTTP, HTTP_CACHE_BYTES)
