@@ -102,16 +102,21 @@ class SelfUpdater(
                         sha256(input) { buffer, read ->
                             output.write(buffer, 0, read)
                             copied += read
-                            state.value = SelfUpdate.Downloading(copied.toFloat() / total)
+                            val progress = if (total > 0L) (copied.toFloat() / total).coerceIn(0f, 1f) else 0f
+                            state.value = SelfUpdate.Downloading(progress)
                         }
                     }
                 } == release.digest
             }
         } catch (exception: IOException) {
+            apk.delete()
             state.value = SelfUpdate.Failed(exception.errorCode())
             return false
         }
-        if (!downloaded) state.value = SelfUpdate.Failed(null)
+        if (!downloaded) {
+            apk.delete()
+            state.value = SelfUpdate.Failed(null)
+        }
         return downloaded
     }
 
@@ -190,7 +195,7 @@ class SelfUpdater(
             return SelfUpdate.Failed(exception.errorCode())
         } finally {
             pendingConfirmation.value = null
-            context.unregisterReceiver(receiver)
+            val _ = runCatching { context.unregisterReceiver(receiver) }
         }
         val code = status.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         return when {
@@ -204,6 +209,8 @@ class SelfUpdater(
 
     private fun <T> fetch(url: String, headers: Map<String, String> = emptyMap(), read: (InputStream, Long) -> T): T {
         val connection = open(URL(url)) as HttpURLConnection
+        connection.connectTimeout = TIMEOUT_MILLIS
+        connection.readTimeout = TIMEOUT_MILLIS
         headers.forEach(connection::setRequestProperty)
         try {
             if (connection.responseCode != HttpURLConnection.HTTP_OK) throw HttpStatusException(connection.responseCode)
@@ -219,6 +226,7 @@ class SelfUpdater(
             ?.let(ErrorCode::Named)
 
     private companion object {
+        const val TIMEOUT_MILLIS = 30_000
         const val APK_NAME = "Adblock.apk"
         const val RELEASE_URL = "https://api.github.com/repos/VasilisPngs/Adblock/releases/tags/Adblock"
         val GITHUB_HEADERS = mapOf("Accept" to "application/vnd.github+json", "X-GitHub-Api-Version" to "2026-03-10")

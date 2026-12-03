@@ -18,12 +18,10 @@ import com.vasilispngs.adblock.ui.withCode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
@@ -136,7 +134,7 @@ class DnsVpnService : VpnService() {
     private fun stop() {
         connecting?.cancel()
         connecting = null
-        scope.launch { withContext(NonCancellable) { container.preferences.setEnabled(false) } }
+        container.scope.launch { container.preferences.setEnabled(false) }
         close()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()

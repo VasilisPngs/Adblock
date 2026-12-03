@@ -19,6 +19,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -81,6 +82,7 @@ import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarState
+import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItem
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
@@ -126,6 +128,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -471,6 +474,9 @@ private fun HomeView(
     onPrivateDns: () -> Unit,
     onVpnSettings: () -> Unit
 ) {
+    val motion = MaterialTheme.motionScheme
+    val fade = motion.defaultEffectsSpec<Float>()
+    val placement = motion.defaultSpatialSpec<IntOffset>()
     val reveal = rememberTopReveal(listState, barState)
     val on = uiState.tunnel != TunnelState.Off
     val alwaysOnShown = uiState.vpnSettings && uiState.tunnel == TunnelState.On
@@ -494,7 +500,9 @@ private fun HomeView(
                 SegmentedListItem(
                     checked = true,
                     onCheckedChange = { onVpnSettings() },
-                    modifier = reveal.modifier.semantics { role = Role.Switch },
+                    modifier = reveal.modifier
+                        .animateItem(fade, placement, fade)
+                        .semantics { role = Role.Switch },
                     shapes = ListItemDefaults.segmentedShapes(0, count),
                     colors = listItemColors(),
                     supportingContent = supporting,
@@ -505,7 +513,9 @@ private fun HomeView(
                 SegmentedListItem(
                     checked = on,
                     onCheckedChange = onEnabledChange,
-                    modifier = reveal.modifier.semantics { role = Role.Switch },
+                    modifier = reveal.modifier
+                        .animateItem(fade, placement, fade)
+                        .semantics { role = Role.Switch },
                     shapes = ListItemDefaults.segmentedShapes(0, count),
                     colors = listItemColors(),
                     supportingContent = supporting,
@@ -519,6 +529,7 @@ private fun HomeView(
             SegmentedListItem(
                 onClick = onUrl,
                 enabled = uiState.tunnel != TunnelState.Connecting,
+                modifier = Modifier.animateItem(fade, placement, fade),
                 shapes = ListItemDefaults.segmentedShapes(1, count),
                 colors = listItemColors(),
                 supportingContent = { Text(text = uiState.url.ifEmpty { stringResource(R.string.server_url_not_set) }) }
@@ -531,6 +542,7 @@ private fun HomeView(
             item(key = "server-failing") {
                 SegmentedListItem(
                     onClick = onUrl,
+                    modifier = Modifier.animateItem(fade, placement, fade),
                     shapes = ListItemDefaults.segmentedShapes(2, count),
                     colors = listItemColors(),
                     leadingContent = {
@@ -551,6 +563,7 @@ private fun HomeView(
             item(key = "always-on") {
                 SegmentedListItem(
                     onClick = onVpnSettings,
+                    modifier = Modifier.animateItem(fade, placement, fade),
                     shapes = ListItemDefaults.segmentedShapes(2 + serverRows, count),
                     colors = listItemColors(),
                     supportingContent = { Text(text = stringResource(R.string.always_on_vpn_description)) }
@@ -564,6 +577,7 @@ private fun HomeView(
             item(key = "lockdown") {
                 SegmentedListItem(
                     onClick = onVpnSettings,
+                    modifier = Modifier.animateItem(fade, placement, fade),
                     shapes = ListItemDefaults.segmentedShapes(2 + serverRows, count),
                     colors = listItemColors(),
                     leadingContent = {
@@ -584,6 +598,7 @@ private fun HomeView(
             item(key = "private-dns") {
                 SegmentedListItem(
                     onClick = onPrivateDns,
+                    modifier = Modifier.animateItem(fade, placement, fade),
                     shapes = ListItemDefaults.segmentedShapes(count - 1, count),
                     colors = listItemColors(),
                     leadingContent = {
@@ -614,6 +629,9 @@ private fun SettingsView(
     selfUpdate: SelfUpdate,
     onUpdateApp: () -> Unit
 ) {
+    val motion = MaterialTheme.motionScheme
+    val fade = motion.defaultEffectsSpec<Float>()
+    val placement = motion.defaultSpatialSpec<IntOffset>()
     val reveal = rememberTopReveal(listState, barState)
     LazyColumn(
         state = listState,
@@ -627,12 +645,16 @@ private fun SettingsView(
     ) {
         if (selfUpdate != SelfUpdate.Idle) {
             item(key = "app-update") {
-                AppUpdateItem(status = selfUpdate, onUpdate = onUpdateApp, modifier = reveal.modifier)
+                AppUpdateItem(
+                    status = selfUpdate,
+                    onUpdate = onUpdateApp,
+                    modifier = reveal.modifier.animateItem(fade, placement, fade)
+                )
             }
         }
 
         item(key = "appearance") {
-            SectionHeader(text = stringResource(R.string.appearance))
+            SectionHeader(text = stringResource(R.string.appearance), modifier = Modifier.animateItem(fade, placement, fade))
         }
 
         item(key = "theme") {
@@ -640,7 +662,7 @@ private fun SettingsView(
                 onClick = onTheme,
                 shapes = ListItemDefaults.segmentedShapes(0, 1),
                 colors = listItemColors(),
-                modifier = if (selfUpdate == SelfUpdate.Idle) reveal.modifier else Modifier,
+                modifier = (if (selfUpdate == SelfUpdate.Idle) reveal.modifier else Modifier).animateItem(fade, placement, fade),
                 supportingContent = { Text(text = stringResource(themeMode.labelRes)) }
             ) {
                 Text(text = stringResource(R.string.theme))
@@ -655,12 +677,19 @@ private fun AppUpdateItem(status: SelfUpdate, onUpdate: () -> Unit, modifier: Mo
     val headline = @Composable { Text(text = stringResource(R.string.self_update_available)) }
     val supporting = @Composable {
         when (status) {
-            is SelfUpdate.Downloading -> Column(verticalArrangement = Arrangement.spacedBy(SmallSpacing)) {
-                Text(
-                    text = stringResource(R.string.self_update_downloading, (status.progress * 100).roundToInt()),
-                    style = LocalTextStyle.current.copy(fontFeatureSettings = TABULAR_FIGURES)
+            is SelfUpdate.Downloading -> {
+                val animatedProgress by animateFloatAsState(
+                    targetValue = status.progress,
+                    animationSpec = WavyProgressIndicatorDefaults.ProgressAnimationSpec,
+                    label = "progress"
                 )
-                LinearWavyProgressIndicator(progress = { status.progress }, modifier = Modifier.fillMaxWidth())
+                Column(verticalArrangement = Arrangement.spacedBy(SmallSpacing)) {
+                    Text(
+                        text = stringResource(R.string.self_update_downloading, (status.progress * 100).roundToInt()),
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = TABULAR_FIGURES)
+                    )
+                    LinearWavyProgressIndicator(progress = { animatedProgress }, modifier = Modifier.fillMaxWidth())
+                }
             }
             SelfUpdate.Installing -> Column(verticalArrangement = Arrangement.spacedBy(SmallSpacing)) {
                 Text(text = stringResource(R.string.self_update_installing))
@@ -792,12 +821,12 @@ private fun ThemeDialog(
 }
 
 @Composable
-private fun SectionHeader(text: String) {
+private fun SectionHeader(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelLargeEmphasized,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier
+        modifier = modifier
             .padding(start = ContentMargin, top = HeaderSpacing, end = ContentMargin, bottom = SmallSpacing)
             .semantics { heading() }
     )
