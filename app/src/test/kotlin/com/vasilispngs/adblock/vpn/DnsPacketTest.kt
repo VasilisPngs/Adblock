@@ -2,12 +2,16 @@ package com.vasilispngs.adblock.vpn
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DnsPacketTest {
     private val client = byteArrayOf(10, 111, 0, 1)
     private val server = byteArrayOf(10, 111, 0, 53)
+    private val clientV6 = byteArrayOf(0xFD.toByte(), 0x00, 0x01, 0x98.toByte(), 0x00, 0x18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)
+    private val serverV6 = byteArrayOf(0xFD.toByte(), 0x00, 0x01, 0x98.toByte(), 0x00, 0x18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x53)
     private val message = addressQuery("example.com")
 
     @Test
@@ -16,8 +20,22 @@ class DnsPacketTest {
 
         val query = parseDnsQuery(packet, packet.size)!!
 
+        assertEquals(4, query.version)
         assertArrayEquals(client, query.source)
         assertArrayEquals(server, query.destination)
+        assertEquals(CLIENT_PORT, query.sourcePort)
+        assertArrayEquals(message, query.message)
+    }
+
+    @Test
+    fun `reads an IPv6 UDP DNS query to port 53`() {
+        val packet = udp6Packet(destinationPort = 53, payload = message)
+
+        val query = parseDnsQuery(packet, packet.size)!!
+
+        assertEquals(6, query.version)
+        assertArrayEquals(clientV6, query.source)
+        assertArrayEquals(serverV6, query.destination)
         assertEquals(CLIENT_PORT, query.sourcePort)
         assertArrayEquals(message, query.message)
     }
@@ -43,16 +61,16 @@ class DnsPacketTest {
     }
 
     @Test
-    fun `ignores IPv6 and truncated packets`() {
+    fun `ignores truncated packets and unsupported IP versions`() {
         val packet = udpPacket(destinationPort = 53, payload = message)
 
-        assertNull(parseDnsQuery(packet.copyOf().also { it[0] = 0x60 }, packet.size))
+        assertNull(parseDnsQuery(packet.copyOf().also { it[0] = 0x70 }, packet.size))
         assertNull(parseDnsQuery(packet, packet.size - 1))
         assertNull(parseDnsQuery(packet, 19))
     }
 
     @Test
-    fun `answers from the queried address to the port that asked`() {
+    fun `answers IPv4 query from the queried address to the port that asked`() {
         val packet = udpPacket(destinationPort = 53, payload = message)
         val query = parseDnsQuery(packet, packet.size)!!
         val answer = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13)
@@ -64,11 +82,75 @@ class DnsPacketTest {
         assertEquals(17, response[9].toInt())
         assertArrayEquals(server, response.copyOfRange(12, 16))
         assertArrayEquals(client, response.copyOfRange(16, 20))
-        assertEquals(0xFFFF, onesComplementSum(response, 20))
+        assertEquals(0xFFFF, onesComplementSum(response, 0, 20))
         assertEquals(53, response.u16(20))
         assertEquals(CLIENT_PORT, response.u16(22))
         assertEquals(8 + answer.size, response.u16(24))
+        assertEquals(0xFFFF, transportSum(4, 17, server, client, response, 20, 8 + answer.size))
         assertArrayEquals(answer, response.copyOfRange(28, response.size))
+    }
+
+    @Test
+    fun `answers IPv6 query with a valid non-zero UDP checksum`() {
+        val packet = udp6Packet(destinationPort = 53, payload = message)
+        val query = parseDnsQuery(packet, packet.size)!!
+        val answer = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13)
+
+        val response = dnsResponsePacket(query, answer)
+
+        assertEquals(0x60, response[0].toInt() and 0xF0)
+        assertEquals(8 + answer.size, response.u16(4))
+        assertEquals(17, response[6].toInt())
+        assertArrayEquals(serverV6, response.copyOfRange(8, 24))
+        assertArrayEquals(clientV6, response.copyOfRange(24, 40))
+        assertEquals(53, response.u16(40))
+        assertEquals(CLIENT_PORT, response.u16(42))
+        assertEquals(8 + answer.size, response.u16(44))
+        assertNotEquals(0, response.u16(46))
+        assertEquals(0xFFFF, transportSum(6, 17, serverV6, clientV6, response, 40, 8 + answer.size))
+        assertArrayEquals(answer, response.copyOfRange(48, response.size))
+    }
+
+    @Test
+    fun `truncates an oversize DNS response instead of exceeding the tunnel MTU`() {
+        val query = parseDnsQuery(udpPacket(destinationPort = 53, payload = message), 28 + message.size)!!
+        val oversized = ByteArray(5_000)
+
+        val response = dnsResponsePacket(query, oversized, mtu = 1280)
+
+        assertTrue(response.size <= 1280)
+        val dns = response.copyOfRange(28, response.size)
+        assertArrayEquals(message.copyOfRange(0, 2), dns.copyOfRange(0, 2))
+        assertEquals(0x83, dns[2].toInt() and 0xFF)
+        assertEquals(0x80, dns[3].toInt() and 0xFF)
+        assertEquals(1, dns.u16(4))
+        assertEquals(0, dns.u16(6))
+    }
+
+    @Test
+    fun `builds TCP RST ACK for IPv4 and IPv6 SYN packets to port 53`() {
+        val synV4 = tcp4SynPacket(sequence = 1000)
+        val parsedV4 = parseInboundPacket(synV4, synV4.size) as InboundPacket.TcpSyn
+        val rstV4 = tcpResetPacket(parsedV4)
+
+        assertEquals(6, rstV4[9].toInt())
+        assertEquals(0xFFFF, onesComplementSum(rstV4, 0, 20))
+        assertEquals(53, rstV4.u16(20))
+        assertEquals(CLIENT_PORT, rstV4.u16(22))
+        assertEquals(1001, rstV4.s32(28))
+        assertEquals(0x14, rstV4[33].toInt() and 0xFF)
+        assertEquals(0xFFFF, transportSum(4, 6, server, client, rstV4, 20, 20))
+
+        val synV6 = tcp6SynPacket(sequence = 2000)
+        val parsedV6 = parseInboundPacket(synV6, synV6.size) as InboundPacket.TcpSyn
+        val rstV6 = tcpResetPacket(parsedV6)
+
+        assertEquals(6, rstV6[6].toInt())
+        assertEquals(53, rstV6.u16(40))
+        assertEquals(CLIENT_PORT, rstV6.u16(42))
+        assertEquals(2001, rstV6.s32(48))
+        assertEquals(0x14, rstV6[53].toInt() and 0xFF)
+        assertEquals(0xFFFF, transportSum(6, 6, serverV6, clientV6, rstV6, 40, 20))
     }
 
     @Test
@@ -79,7 +161,7 @@ class DnsPacketTest {
         assertArrayEquals(message.copyOfRange(0, 2), failure.copyOfRange(0, 2))
         assertEquals(0x81, failure[2].toInt() and 0xFF)
         assertEquals(0x82, failure[3].toInt() and 0xFF)
-        assertArrayEquals(message.copyOfRange(4, message.size), failure.copyOfRange(4, failure.size))
+        assertArrayEquals(message.copyOfRange(4, message.size), failure.copyOfRange(4, message.size))
     }
 
     @Test
@@ -119,16 +201,110 @@ class DnsPacketTest {
         return packet
     }
 
+    private fun udp6Packet(destinationPort: Int, payload: ByteArray): ByteArray {
+        val packet = ByteArray(48 + payload.size)
+        packet[0] = 0x60
+        packet.put16(4, 8 + payload.size)
+        packet[6] = 17
+        packet[7] = 64
+        clientV6.copyInto(packet, 8)
+        serverV6.copyInto(packet, 24)
+        packet.put16(40, CLIENT_PORT)
+        packet.put16(42, destinationPort)
+        packet.put16(44, 8 + payload.size)
+        payload.copyInto(packet, 48)
+        return packet
+    }
+
+    private fun tcp4SynPacket(sequence: Int): ByteArray {
+        val packet = ByteArray(40)
+        packet[0] = 0x45
+        packet.put16(2, packet.size)
+        packet[8] = 64
+        packet[9] = 6
+        client.copyInto(packet, 12)
+        server.copyInto(packet, 16)
+        packet.put16(20, CLIENT_PORT)
+        packet.put16(22, 53)
+        packet.put32(24, sequence)
+        packet[32] = 0x50
+        packet[33] = 0x02
+        return packet
+    }
+
+    private fun tcp6SynPacket(sequence: Int): ByteArray {
+        val packet = ByteArray(60)
+        packet[0] = 0x60
+        packet.put16(4, 20)
+        packet[6] = 6
+        packet[7] = 64
+        clientV6.copyInto(packet, 8)
+        serverV6.copyInto(packet, 24)
+        packet.put16(40, CLIENT_PORT)
+        packet.put16(42, 53)
+        packet.put32(44, sequence)
+        packet[52] = 0x50
+        packet[53] = 0x02
+        return packet
+    }
+
     private fun ByteArray.u16(offset: Int) = (this[offset].toInt() and 0xFF shl 8) or (this[offset + 1].toInt() and 0xFF)
+
+    private fun ByteArray.s32(offset: Int) =
+        ((this[offset].toInt() and 0xFF) shl 24) or
+            ((this[offset + 1].toInt() and 0xFF) shl 16) or
+            ((this[offset + 2].toInt() and 0xFF) shl 8) or
+            (this[offset + 3].toInt() and 0xFF)
 
     private fun ByteArray.put16(offset: Int, value: Int) {
         this[offset] = (value ushr 8).toByte()
         this[offset + 1] = value.toByte()
     }
 
-    private fun onesComplementSum(bytes: ByteArray, length: Int): Int {
+    private fun ByteArray.put32(offset: Int, value: Int) {
+        this[offset] = (value ushr 24).toByte()
+        this[offset + 1] = (value ushr 16).toByte()
+        this[offset + 2] = (value ushr 8).toByte()
+        this[offset + 3] = value.toByte()
+    }
+
+    private fun onesComplementSum(bytes: ByteArray, offset: Int, length: Int): Int {
         var sum = 0
-        for (offset in 0 until length step 2) sum += bytes.u16(offset)
+        var i = 0
+        while (i + 1 < length) {
+            sum += bytes.u16(offset + i)
+            i += 2
+        }
+        if (i < length) sum += (bytes[offset + i].toInt() and 0xFF) shl 8
+        while (sum > 0xFFFF) sum = (sum and 0xFFFF) + (sum ushr 16)
+        return sum
+    }
+
+    private fun transportSum(
+        version: Int,
+        protocol: Int,
+        source: ByteArray,
+        destination: ByteArray,
+        packet: ByteArray,
+        offset: Int,
+        length: Int
+    ): Int {
+        var sum = 0
+        for (i in source.indices step 2) sum += source.u16(i)
+        for (i in destination.indices step 2) sum += destination.u16(i)
+        sum += protocol
+        if (version == 6) {
+            sum += (length ushr 16) and 0xFFFF
+            sum += length and 0xFFFF
+        } else {
+            sum += length
+        }
+        var i = 0
+        while (i + 1 < length) {
+            sum += packet.u16(offset + i)
+            i += 2
+        }
+        if (i < length) sum += (packet[offset + i].toInt() and 0xFF) shl 8
         while (sum > 0xFFFF) sum = (sum and 0xFFFF) + (sum ushr 16)
         return sum
     }

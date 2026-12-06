@@ -25,11 +25,24 @@ class DnsTunnelTest {
     }
 
     @Test
-    fun `learns nothing about the server from a request that never reached it`() {
+    fun `reports unreachable only while the device has validated internet`() {
+        tunnel.setOnline(false)
         tunnel.report(UNREACHABLE)
         assertNull(tunnel.serverFailure.value)
 
+        tunnel.setOnline(true)
+        tunnel.report(UNREACHABLE)
+        assertEquals(UNREACHABLE, tunnel.serverFailure.value)
+
+        tunnel.setOnline(false)
+        assertNull(tunnel.serverFailure.value)
+    }
+
+    @Test
+    fun `keeps server rejection when going offline`() {
+        tunnel.setOnline(true)
         tunnel.report(DohResult.Rejected(429))
+        tunnel.setOnline(false)
         tunnel.report(UNREACHABLE)
         assertEquals(DohResult.Rejected(429), tunnel.serverFailure.value)
     }

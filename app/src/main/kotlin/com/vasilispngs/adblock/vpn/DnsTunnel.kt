@@ -1,5 +1,6 @@
 package com.vasilispngs.adblock.vpn
 
+import android.app.ServiceStartNotAllowedException
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
@@ -16,11 +17,19 @@ class DnsTunnel(private val context: Context) {
     private val _serverFailure = MutableStateFlow<DohResult?>(null)
     val serverFailure: StateFlow<DohResult?> = _serverFailure.asStateFlow()
 
+    @Volatile
+    private var online = false
+
     val vpnSettings = Intent(Settings.ACTION_VPN_SETTINGS).resolveActivity(context.packageManager) != null
 
     fun start() {
-        if (_state.value == TunnelState.Off) update(TunnelState.Connecting)
-        context.startForegroundService(Intent(context, DnsVpnService::class.java))
+        val previous = _state.value
+        if (previous == TunnelState.Off) update(TunnelState.Connecting)
+        try {
+            context.startForegroundService(Intent(context, DnsVpnService::class.java))
+        } catch (_: ServiceStartNotAllowedException) {
+            if (previous == TunnelState.Off) update(TunnelState.Off)
+        }
     }
 
     fun stop() {
@@ -36,11 +45,16 @@ class DnsTunnel(private val context: Context) {
         _serverFailure.value = null
     }
 
+    internal fun setOnline(value: Boolean) {
+        online = value
+        if (!value && _serverFailure.value is DohResult.Unreachable) _serverFailure.value = null
+    }
+
     internal fun report(result: DohResult) {
         _serverFailure.value = when (result) {
             is DohResult.Answer -> null
             is DohResult.Rejected, DohResult.Failed -> result
-            is DohResult.Unreachable -> return
+            is DohResult.Unreachable -> if (online) result else return
         }
     }
 }

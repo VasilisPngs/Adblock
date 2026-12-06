@@ -34,8 +34,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
@@ -45,9 +43,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.onConsumedWindowInsetsChanged
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -60,9 +57,11 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FadeThroughNavigationTransitions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -165,8 +164,7 @@ private val MaxListWidth = WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND.dp
 private val SmallSpacing = 8.dp
 private val HeaderSpacing = 20.dp
 private val OptionHeight = 56.dp
-private val TvOverscanHorizontal = 48.dp
-private val TvOverscanVertical = 27.dp
+private val InlineProgressSize = 24.dp
 private const val PREDICTIVE_BACK_EXIT_SCALE = 0.9f
 private const val PREDICTIVE_BACK_ENTER_SCALE = 1.1f
 private const val PREDICTIVE_BACK_FADE_THRESHOLD = 0.35f
@@ -365,14 +363,6 @@ internal fun DnsScreen(
     val navigationBarScrim = !navigationBar && WindowInsets.navigationBars.getBottom(LocalDensity.current) > 0
     SideEffect(window, navigationBarScrim) { window?.isNavigationBarContrastEnforced = navigationBarScrim }
 
-    val context = LocalContext.current
-    val television = remember(context) { context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) }
-    val overscan = if (television) {
-        WindowInsets(TvOverscanHorizontal, TvOverscanVertical, TvOverscanHorizontal, TvOverscanVertical)
-    } else {
-        WindowInsets(0)
-    }
-
     NavigationSuiteScaffold(
         navigationItems = {
             TopLevelItems.forEach { (screen, item) ->
@@ -404,7 +394,7 @@ internal fun DnsScreen(
                 )
             }
         },
-        modifier = modifier.windowInsetsPadding(overscan.only(WindowInsetsSides.Start)),
+        modifier = modifier,
         navigationSuiteType = navigationSuiteType,
         navigationItemVerticalArrangement = Arrangement.Center
     ) {
@@ -413,7 +403,7 @@ internal fun DnsScreen(
                 scrollableState = if (screen == Screen.Home) homeListState else settingsListState,
                 state = if (screen == Screen.Home) homeBarState else settingsBarState
             )
-            val contentInsets = ScaffoldDefaults.contentWindowInsets.add(overscan.only(WindowInsetsSides.Bottom + WindowInsetsSides.End))
+            val contentInsets = ScaffoldDefaults.contentWindowInsets
             var consumedInsets by remember { mutableStateOf(WindowInsets(0)) }
             var snackbarHeight by remember { mutableIntStateOf(0) }
             BoxWithConstraints(modifier = Modifier.onConsumedWindowInsetsChanged { consumedInsets = it }) {
@@ -425,7 +415,6 @@ internal fun DnsScreen(
                     topBar = {
                         TopAppBar(
                             title = { Text(text = stringResource(TopLevelItems.getValue(screen).labelRes), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            windowInsets = TopAppBarDefaults.windowInsets.add(overscan.only(WindowInsetsSides.Top + WindowInsetsSides.End)),
                             contentPadding = PaddingValues(horizontal = sideMargin - CompactMargin),
                             scrollBehavior = scrollBehavior
                         )
@@ -519,6 +508,7 @@ internal fun DnsScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun HomeView(
     listState: LazyListState,
@@ -586,11 +576,24 @@ private fun HomeView(
         item(key = "url") {
             SegmentedListItem(
                 onClick = onUrl,
-                enabled = uiState.tunnel != TunnelState.Connecting,
+                enabled = uiState.tunnel != TunnelState.Connecting && !uiState.checkingUrl,
                 modifier = Modifier.animateItem(fade, placement, fade),
                 shapes = ListItemDefaults.segmentedShapes(1, count),
                 colors = listItemColors(),
-                supportingContent = { Text(text = uiState.url.ifEmpty { stringResource(R.string.server_url_not_set) }) }
+                supportingContent = {
+                    Text(
+                        text = when {
+                            uiState.checkingUrl -> stringResource(R.string.server_url_checking)
+                            uiState.url.isEmpty() -> stringResource(R.string.server_url_not_set)
+                            else -> uiState.url
+                        }
+                    )
+                },
+                trailingContent = if (uiState.checkingUrl) {
+                    { LoadingIndicator(modifier = Modifier.size(InlineProgressSize)) }
+                } else {
+                    null
+                }
             ) {
                 Text(text = stringResource(R.string.server_url))
             }
@@ -884,14 +887,14 @@ private fun listItemColors() = MaterialTheme.colorScheme.surfaceContainer.let { 
 }
 
 @get:StringRes
-private val ThemeMode.labelRes: Int
+internal val ThemeMode.labelRes: Int
     get() = when (this) {
         ThemeMode.System -> R.string.theme_system
         ThemeMode.Light -> R.string.theme_light
         ThemeMode.Dark -> R.string.theme_dark
     }
 
-private val TunnelState.labelRes: Int
+internal val TunnelState.labelRes: Int
     get() = when (this) {
         TunnelState.Off -> R.string.tunnel_off
         TunnelState.Connecting -> R.string.tunnel_connecting
@@ -914,12 +917,12 @@ private fun ErrorCode.text(resources: Resources): String = when (this) {
     is ErrorCode.Named -> name
 }
 
-private fun askForNotifications(context: Context, activity: Activity?): Boolean =
+internal fun askForNotifications(context: Context, activity: Activity?): Boolean =
     context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
         activity?.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) == false
 
 @SuppressLint("BatteryLife")
-private fun requestUnrestrictedBattery(context: Context) {
+internal fun requestUnrestrictedBattery(context: Context) {
     if (context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)) return
     val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri())
     try {
@@ -928,7 +931,7 @@ private fun requestUnrestrictedBattery(context: Context) {
     }
 }
 
-private fun openSettings(context: Context, action: String) {
+internal fun openSettings(context: Context, action: String) {
     try {
         context.startActivity(Intent(action))
     } catch (_: ActivityNotFoundException) {

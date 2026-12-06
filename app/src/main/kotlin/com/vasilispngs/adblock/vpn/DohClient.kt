@@ -9,10 +9,13 @@ import com.vasilispngs.adblock.data.errorCode
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 
 private const val DNS_MESSAGE = "application/dns-message"
@@ -20,7 +23,9 @@ private const val HTTP_OK = 200
 private const val READ_SIZE = 4096
 private const val QR = 0x80
 private const val REQUEST_TIMEOUT_MILLIS = 10_000L
+private const val MAX_IN_FLIGHT = 64
 private const val ERROR_TIMED_OUT = "ERROR_TIMED_OUT"
+private const val ERROR_OVERLOADED = "ERROR_OVERLOADED"
 
 sealed interface DohResult {
     class Answer(val message: ByteArray) : DohResult
@@ -43,33 +48,65 @@ internal fun dnsAnswer(query: ByteArray, response: ByteArray): DohResult =
         DohResult.Failed
     }
 
-class DohClient(private val engine: HttpEngine, private val timeoutMillis: Long = REQUEST_TIMEOUT_MILLIS) {
+class DohClient(
+    private val engine: HttpEngine,
+    private val timeoutMillis: Long = REQUEST_TIMEOUT_MILLIS,
+    private val maxInFlight: Int = MAX_IN_FLIGHT
+) {
     private val executor = Executors.newSingleThreadScheduledExecutor()
+    private val active = Collections.newSetFromMap(ConcurrentHashMap<ActiveRequest, Boolean>())
+    private val inFlight = AtomicInteger(0)
 
     fun resolve(url: String, query: ByteArray, onResult: (DohResult) -> Unit) {
-        val _ = start(url, query, onResult)
+        if (inFlight.incrementAndGet() > maxInFlight) {
+            inFlight.decrementAndGet()
+            onResult(DohResult.Unreachable(ErrorCode.Named(ERROR_OVERLOADED)))
+            return
+        }
+        lateinit var tracked: ActiveRequest
+        val exchange = Exchange(query, onResult) {
+            if (active.remove(tracked)) inFlight.decrementAndGet()
+        }
+        val request = buildRequest(url, query, exchange)
+        tracked = ActiveRequest(request, exchange)
+        active.add(tracked)
+        scheduleTimeout(request, exchange)
+        request.start()
     }
 
     suspend fun resolve(url: String, query: ByteArray): DohResult = suspendCancellableCoroutine { continuation ->
-        val request = start(url, query) { if (continuation.isActive) continuation.resume(it) }
-        continuation.invokeOnCancellation { request.cancel() }
+        val exchange = Exchange(query, { if (continuation.isActive) continuation.resume(it) }) {}
+        val request = buildRequest(url, query, exchange)
+        continuation.invokeOnCancellation { exchange.abort(request) }
+        scheduleTimeout(request, exchange)
+        request.start()
     }
 
-    private fun start(url: String, query: ByteArray, onResult: (DohResult) -> Unit): UrlRequest {
-        val exchange = Exchange(query, onResult)
-        val request = engine.newUrlRequestBuilder(dohRequest(url, query), executor, exchange)
+    fun cancelAll() {
+        val snapshot = active.toList()
+        snapshot.forEach { it.exchange.abort(it.request) }
+    }
+
+    private fun buildRequest(url: String, query: ByteArray, exchange: Exchange): UrlRequest =
+        engine.newUrlRequestBuilder(dohRequest(url, query), executor, exchange)
             .addHeader("Accept", DNS_MESSAGE)
             .build()
+
+    private fun scheduleTimeout(request: UrlRequest, exchange: Exchange) {
         exchange.timeout = executor.schedule(
             { exchange.expire(request) },
             timeoutMillis,
             TimeUnit.MILLISECONDS
         )
-        request.start()
-        return request
     }
 
-    private class Exchange(private val query: ByteArray, private val onResult: (DohResult) -> Unit) : UrlRequest.Callback {
+    private class ActiveRequest(val request: UrlRequest, val exchange: Exchange)
+
+    private class Exchange(
+        private val query: ByteArray,
+        private val onResult: (DohResult) -> Unit,
+        private val onRelease: () -> Unit
+    ) : UrlRequest.Callback {
         private var first: ByteArray? = null
         private var body: ByteArrayOutputStream? = null
         private val buffer = ByteBuffer.allocateDirect(READ_SIZE)
@@ -86,9 +123,20 @@ class DohClient(private val engine: HttpEngine, private val timeoutMillis: Long 
             finish(timedOut)
         }
 
+        fun abort(request: UrlRequest) {
+            timeout?.cancel(false)
+            if (done.compareAndSet(false, true)) {
+                onRelease()
+                request.cancel()
+            }
+        }
+
         private fun finish(outcome: DohResult) {
             timeout?.cancel(false)
-            if (done.compareAndSet(false, true)) onResult(outcome)
+            if (done.compareAndSet(false, true)) {
+                onRelease()
+                onResult(outcome)
+            }
         }
 
         override fun onRedirectReceived(request: UrlRequest, info: UrlResponseInfo, newLocationUrl: String) {

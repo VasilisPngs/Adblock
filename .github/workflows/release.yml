@@ -70,9 +70,10 @@ jobs:
           ./gradlew :app:generateReleaseBaselineProfile :app:assembleRelease
           -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
 
-      - name: Show device test results
+      - name: Show test results
         if: failure()
         run: |
+          find . -path '*/build/test-results/testDebugUnitTest/*' -name '*.xml' -exec cat {} +
           find . -path '*/build/outputs/androidTest-results/*' -name '*.xml' -exec cat {} +
           find . -path '*/build/*' -name 'logcat-*.txt' -exec tail -n 200 {} +
 
