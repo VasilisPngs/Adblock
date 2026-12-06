@@ -91,10 +91,6 @@ class DnsViewModel(
         .onStart { appPreferences.restoreThemeMode() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
 
-    init {
-        selfUpdater.check()
-    }
-
     fun proposeUrl(value: String) {
         val normalized = dohUrl(value) ?: return
         request.update { it.copy(pendingUrl = normalized) }
@@ -161,6 +157,8 @@ class DnsViewModel(
         if (themeMode.value == mode) return
         viewModelScope.launch { appPreferences.setThemeMode(mode) }
     }
+
+    fun checkSelfUpdate() = selfUpdater.check()
 
     fun updateApp() = selfUpdater.update()
 

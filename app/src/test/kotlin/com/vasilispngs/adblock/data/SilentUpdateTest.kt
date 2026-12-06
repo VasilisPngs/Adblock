@@ -5,6 +5,7 @@ import android.content.IntentSender
 import android.content.pm.PackageInstaller
 import android.os.Looper
 import kotlinx.coroutines.async
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
@@ -24,6 +25,9 @@ import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowPackageInstaller
 import org.robolectric.util.ReflectionHelpers
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpURLConnection
 import java.net.URL
 
 @RunWith(RobolectricTestRunner::class)
@@ -84,9 +88,149 @@ class SilentUpdateTest {
         assertFalse(marker.exists())
     }
 
+    @Test
+    fun `rechecks with etag after max-age and detects a newer release`() = runTest {
+        val source = File(context.cacheDir, "installed.apk").apply { writeText("installed-apk") }
+        context.applicationInfo.sourceDir = source.path
+        val installedDigest = source.inputStream().use(::sha256)
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var now = 100_000L
+        val seenTags = mutableListOf<String?>()
+        val responses = ArrayDeque(
+            listOf(
+                FakeResponse(
+                    code = HttpURLConnection.HTTP_OK,
+                    headers = mapOf("ETag" to "\"v1\"", "Cache-Control" to "public, max-age=60, s-maxage=60"),
+                    body = releaseBody(installedDigest)
+                ),
+                FakeResponse(
+                    code = HttpURLConnection.HTTP_NOT_MODIFIED,
+                    headers = mapOf("ETag" to "W/\"v1\"", "Cache-Control" to "public, max-age=60, s-maxage=60")
+                ),
+                FakeResponse(
+                    code = HttpURLConnection.HTTP_OK,
+                    headers = mapOf("ETag" to "\"v2\"", "Cache-Control" to "public, max-age=60, s-maxage=60"),
+                    body = releaseBody("sha256:newer")
+                )
+            )
+        )
+        val updater = SelfUpdater(
+            context = context,
+            scope = backgroundScope,
+            open = { url -> FakeConnection(url, responses.removeFirst()) { seenTags += it["If-None-Match"] } },
+            now = { now },
+            ioDispatcher = dispatcher
+        )
+
+        updater.check()
+        testScheduler.advanceUntilIdle()
+        assertEquals(SelfUpdate.Idle, updater.status.value)
+        assertEquals(listOf<String?>(null), seenTags)
+
+        now += 30_000L
+        updater.check()
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, seenTags.size)
+
+        now += 30_000L
+        updater.check()
+        testScheduler.advanceUntilIdle()
+        assertEquals(SelfUpdate.Idle, updater.status.value)
+        assertEquals(listOf(null, "\"v1\""), seenTags)
+
+        now += 60_000L
+        updater.check()
+        testScheduler.advanceUntilIdle()
+        assertEquals(SelfUpdate.Available, updater.status.value)
+        assertEquals(listOf(null, "\"v1\"", "\"v1\""), seenTags)
+    }
+
+    @Test
+    fun `keeps available update on network error and respects rate-limit backoff`() = runTest {
+        val source = File(context.cacheDir, "installed.apk").apply { writeText("installed-apk") }
+        context.applicationInfo.sourceDir = source.path
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var now = 1_000_000L
+        var calls = 0
+        val updater = SelfUpdater(
+            context = context,
+            scope = backgroundScope,
+            open = { url ->
+                calls++
+                when (calls) {
+                    1 -> FakeConnection(
+                        url,
+                        FakeResponse(
+                            code = HttpURLConnection.HTTP_OK,
+                            headers = mapOf("ETag" to "\"v2\"", "Cache-Control" to "public, max-age=60"),
+                            body = releaseBody("sha256:newer")
+                        )
+                    )
+                    2 -> throw IOException("offline")
+                    3 -> FakeConnection(
+                        url,
+                        FakeResponse(
+                            code = HttpURLConnection.HTTP_FORBIDDEN,
+                            headers = mapOf("X-RateLimit-Remaining" to "0", "X-RateLimit-Reset" to "1500")
+                        )
+                    )
+                    4 -> FakeConnection(
+                        url,
+                        FakeResponse(
+                            code = HttpURLConnection.HTTP_FORBIDDEN,
+                            headers = mapOf("Retry-After" to "120")
+                        )
+                    )
+                    else -> FakeConnection(
+                        url,
+                        FakeResponse(code = HttpURLConnection.HTTP_NOT_MODIFIED)
+                    )
+                }
+            },
+            now = { now },
+            ioDispatcher = dispatcher
+        )
+
+        updater.check()
+        testScheduler.advanceUntilIdle()
+        assertEquals(SelfUpdate.Available, updater.status.value)
+
+        now += 60_000L
+        updater.check()
+        testScheduler.advanceUntilIdle()
+        assertEquals(SelfUpdate.Available, updater.status.value)
+        assertEquals(2, calls)
+
+        updater.check()
+        testScheduler.advanceUntilIdle()
+        assertEquals(SelfUpdate.Available, updater.status.value)
+        assertEquals(3, calls)
+
+        now = 1_499_000L
+        updater.check()
+        testScheduler.advanceUntilIdle()
+        assertEquals(3, calls)
+
+        now = 1_500_000L
+        updater.check()
+        testScheduler.advanceUntilIdle()
+        assertEquals(4, calls)
+
+        now = 1_619_000L
+        updater.check()
+        testScheduler.advanceUntilIdle()
+        assertEquals(4, calls)
+
+        now = 1_620_000L
+        updater.check()
+        testScheduler.advanceUntilIdle()
+        assertEquals(5, calls)
+        assertEquals(SelfUpdate.Available, updater.status.value)
+    }
+
     private suspend fun TestScope.commit(): SelfUpdate.Failed? {
         File(context.cacheDir, "Adblock.apk").writeText("apk")
-        val updater = SelfUpdater(context, backgroundScope) { url: URL -> url.openConnection() }
+        val updater = SelfUpdater(context, backgroundScope, { url -> url.openConnection() })
         val result = async { updater.commit() }
         while (!result.isCompleted) {
             shadowOf(Looper.getMainLooper()).idle()
@@ -95,8 +239,49 @@ class SilentUpdateTest {
         return result.await()
     }
 
+    private fun releaseBody(digest: String) =
+        """{"assets":[{"name":"Adblock.apk","browser_download_url":"https://example.invalid/Adblock.apk","digest":"$digest"}]}"""
+
     private fun status(code: Int, message: String? = null) =
         Intent().putExtra(PackageInstaller.EXTRA_STATUS, code).putExtra(PackageInstaller.EXTRA_STATUS_MESSAGE, message)
+
+    private class FakeResponse(
+        val code: Int,
+        val headers: Map<String, String> = emptyMap(),
+        val body: String = ""
+    )
+
+    private class FakeConnection(
+        url: URL,
+        private val response: FakeResponse,
+        private val onRequest: (Map<String, String>) -> Unit = {}
+    ) : HttpURLConnection(url) {
+        private val requestHeaders = mutableMapOf<String, String>()
+        private var reported = false
+
+        override fun setRequestProperty(key: String?, value: String?) {
+            if (key != null && value != null) requestHeaders[key] = value
+        }
+
+        override fun getResponseCode(): Int {
+            if (!reported) {
+                reported = true
+                onRequest(requestHeaders)
+            }
+            return response.code
+        }
+
+        override fun getHeaderField(name: String?): String? =
+            response.headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
+
+        override fun getInputStream(): InputStream = response.body.byteInputStream()
+
+        override fun connect() = Unit
+
+        override fun disconnect() = Unit
+
+        override fun usingProxy(): Boolean = false
+    }
 
     @Implements(PackageInstaller::class)
     class Installer : ShadowPackageInstaller() {

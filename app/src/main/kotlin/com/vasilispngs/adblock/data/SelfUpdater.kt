@@ -13,6 +13,7 @@ import com.vasilispngs.adblock.MainActivity
 import com.vasilispngs.adblock.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -35,32 +36,47 @@ internal const val UPDATED_MARKER = "self-update"
 
 private class Release(val url: String, val digest: String)
 
+private sealed interface ReleaseCheck {
+    data class Found(val release: Release?) : ReleaseCheck
+    data object Unchanged : ReleaseCheck
+}
+
 class SelfUpdater(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val open: (URL) -> URLConnection
+    private val open: (URL) -> URLConnection,
+    private val now: () -> Long = System::currentTimeMillis,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     private val state = MutableStateFlow<SelfUpdate>(SelfUpdate.Idle)
     private val pendingConfirmation = MutableStateFlow<Intent?>(null)
     private val apk = File(context.cacheDir, APK_NAME)
+    private val installed by lazy { File(context.applicationInfo.sourceDir).inputStream().use(::sha256) }
     private var release: Release? = null
+    private var etag: String? = null
+    @Volatile
+    private var nextCheckAt = 0L
+    private var cleaned = false
     private var work: Job? = null
 
     val status: StateFlow<SelfUpdate> = state.asStateFlow()
     val confirmation: StateFlow<Intent?> = pendingConfirmation.asStateFlow()
 
     fun check() {
-        if (work?.isActive == true) return
+        if (work?.isActive == true || state.value == SelfUpdate.Downloading || state.value == SelfUpdate.Installing) return
+        if (now() < nextCheckAt) return
         work = scope.launch {
-            val newer = try {
-                newerRelease()
+            val result = try {
+                checkRelease()
             } catch (_: IOException) {
-                null
+                ReleaseCheck.Unchanged
             } catch (_: JSONException) {
-                null
+                ReleaseCheck.Unchanged
             }
-            release = newer
-            state.value = if (newer == null) SelfUpdate.Idle else SelfUpdate.Available
+            if (result is ReleaseCheck.Found) {
+                release = result.release
+                state.value = if (result.release == null) SelfUpdate.Idle else SelfUpdate.Available
+            }
         }
     }
 
@@ -78,23 +94,50 @@ class SelfUpdater(
         pendingConfirmation.compareAndSet(intent, null)
     }
 
-    private suspend fun newerRelease(): Release? = withContext(Dispatchers.IO) {
-        apk.delete()
-        if (context.packageManager.packageInstaller.mySessions.isEmpty()) {
-            File(context.noBackupFilesDir, UPDATED_MARKER).delete()
+    private suspend fun checkRelease(): ReleaseCheck = withContext(ioDispatcher) {
+        if (!cleaned) {
+            cleaned = true
+            apk.delete()
+            if (context.packageManager.packageInstaller.mySessions.isEmpty()) {
+                File(context.noBackupFilesDir, UPDATED_MARKER).delete()
+            }
         }
-        val assets = fetch(RELEASE_URL, GITHUB_HEADERS) { JSONObject(it.reader().readText()).getJSONArray("assets") }
-        val asset = (0 until assets.length()).map(assets::getJSONObject).firstOrNull { it.getString("name") == APK_NAME }
-            ?: throw IOException("No $APK_NAME in the release")
-        val installed = File(context.applicationInfo.sourceDir).inputStream().use(::sha256)
-        Release(asset.getString("browser_download_url"), asset.getString("digest"))
-            .takeIf { it.digest != installed }
+        val headers = etag?.let { GITHUB_HEADERS + (IF_NONE_MATCH to it) } ?: GITHUB_HEADERS
+        val connection = open(URL(RELEASE_URL)) as HttpURLConnection
+        connection.connectTimeout = TIMEOUT_MILLIS
+        connection.readTimeout = TIMEOUT_MILLIS
+        headers.forEach(connection::setRequestProperty)
+        try {
+            when (val code = connection.responseCode) {
+                HttpURLConnection.HTTP_NOT_MODIFIED -> {
+                    nextCheckAt = nextCheckUntil(connection)
+                    ReleaseCheck.Unchanged
+                }
+                HttpURLConnection.HTTP_OK -> {
+                    val body = connection.inputStream.use { it.reader().readText() }
+                    val assets = JSONObject(body).getJSONArray("assets")
+                    val asset = (0 until assets.length()).map(assets::getJSONObject).firstOrNull { it.getString("name") == APK_NAME }
+                        ?: throw IOException("No $APK_NAME in the release")
+                    val newer = Release(asset.getString("browser_download_url"), asset.getString("digest"))
+                        .takeIf { it.digest != installed }
+                    connection.getHeaderField(ETAG)?.let { etag = it }
+                    nextCheckAt = nextCheckUntil(connection)
+                    ReleaseCheck.Found(newer)
+                }
+                else -> {
+                    rateLimitUntil(connection)?.let { nextCheckAt = it }
+                    throw HttpStatusException(code)
+                }
+            }
+        } finally {
+            connection.disconnect()
+        }
     }
 
     private suspend fun download(release: Release): Boolean {
         state.value = SelfUpdate.Downloading
         val downloaded = try {
-            withContext(Dispatchers.IO) {
+            withContext(ioDispatcher) {
                 fetch(release.url) { input ->
                     apk.outputStream().use { output ->
                         sha256(input) { buffer, read -> output.write(buffer, 0, read) }
@@ -117,7 +160,7 @@ class SelfUpdater(
         state.value = SelfUpdate.Installing
         val marker = File(context.noBackupFilesDir, UPDATED_MARKER)
         val failure = try {
-            withContext(Dispatchers.IO) {
+            withContext(ioDispatcher) {
                 marker.writeText(release.digest)
                 commit()
             }
@@ -200,11 +243,31 @@ class SelfUpdater(
         }
     }
 
-    private fun <T> fetch(url: String, headers: Map<String, String> = emptyMap(), read: (InputStream) -> T): T {
+    private fun nextCheckUntil(connection: HttpURLConnection): Long =
+        rateLimitUntil(connection) ?: (now() + maxAgeMillis(connection.getHeaderField(CACHE_CONTROL)))
+
+    private fun rateLimitUntil(connection: HttpURLConnection): Long? {
+        val current = now()
+        connection.getHeaderField(RETRY_AFTER)?.trim()?.toLongOrNull()?.takeIf { it > 0 }?.let {
+            return current + it * MILLIS_PER_SECOND
+        }
+        if (connection.getHeaderField(RATE_LIMIT_REMAINING)?.trim() == "0") {
+            connection.getHeaderField(RATE_LIMIT_RESET)?.trim()?.toLongOrNull()?.let { reset ->
+                return maxOf(current, reset * MILLIS_PER_SECOND)
+            }
+        }
+        return null
+    }
+
+    private fun maxAgeMillis(cacheControl: String?): Long =
+        cacheControl?.let { MAX_AGE_PATTERN.find(it)?.groupValues?.get(1)?.toLongOrNull() }
+            ?.times(MILLIS_PER_SECOND)
+            ?: 0L
+
+    private fun <T> fetch(url: String, read: (InputStream) -> T): T {
         val connection = open(URL(url)) as HttpURLConnection
         connection.connectTimeout = TIMEOUT_MILLIS
         connection.readTimeout = TIMEOUT_MILLIS
-        headers.forEach(connection::setRequestProperty)
         try {
             if (connection.responseCode != HttpURLConnection.HTTP_OK) throw HttpStatusException(connection.responseCode)
             return connection.inputStream.use(read)
@@ -220,9 +283,17 @@ class SelfUpdater(
 
     private companion object {
         const val TIMEOUT_MILLIS = 30_000
+        const val MILLIS_PER_SECOND = 1_000L
         const val APK_NAME = "Adblock.apk"
         const val RELEASE_URL = "https://api.github.com/repos/VasilisPngs/Adblock/releases/tags/Adblock"
+        const val ETAG = "ETag"
+        const val IF_NONE_MATCH = "If-None-Match"
+        const val CACHE_CONTROL = "Cache-Control"
+        const val RETRY_AFTER = "Retry-After"
+        const val RATE_LIMIT_REMAINING = "X-RateLimit-Remaining"
+        const val RATE_LIMIT_RESET = "X-RateLimit-Reset"
         val GITHUB_HEADERS = mapOf("Accept" to "application/vnd.github+json", "X-GitHub-Api-Version" to "2026-03-10")
+        val MAX_AGE_PATTERN = Regex("(?:^|[,\\s])max-age=(\\d+)", RegexOption.IGNORE_CASE)
         val INSTALL_STATUS_PATTERN = Regex("^INSTALL_[A-Z_]+")
     }
 }
