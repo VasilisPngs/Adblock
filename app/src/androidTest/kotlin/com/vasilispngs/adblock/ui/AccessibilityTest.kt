@@ -56,6 +56,9 @@ class AccessibilityTest {
     fun serverNotAnswering() = check(DnsUiState(url = SERVER, tunnel = TunnelState.On, serverFailure = DohResult.Rejected(503)))
 
     @Test
+    fun checkingServerUrl() = check(DnsUiState(url = SERVER, tunnel = TunnelState.On, checkingUrl = true))
+
+    @Test
     fun serverUrl() {
         show(DnsUiState(url = SERVER), SelfUpdate.Idle)
 

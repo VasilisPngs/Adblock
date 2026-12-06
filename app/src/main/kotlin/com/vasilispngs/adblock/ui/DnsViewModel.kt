@@ -41,6 +41,7 @@ data class DnsUiState(
     val vpnSettings: Boolean = false,
     val loaded: Boolean = false,
     val readyToConnect: Boolean = false,
+    val checkingUrl: Boolean = false,
     val failure: DohResult? = null,
     val pendingUrl: String? = null
 )
@@ -48,6 +49,7 @@ data class DnsUiState(
 private data class Request(
     val starting: Boolean = false,
     val readyToConnect: Boolean = false,
+    val checkingUrl: Boolean = false,
     val failure: DohResult? = null,
     val pendingUrl: String? = null
 )
@@ -74,6 +76,7 @@ class DnsViewModel(
                 vpnSettings = tunnel.vpnSettings,
                 loaded = true,
                 readyToConnect = request.readyToConnect,
+                checkingUrl = request.checkingUrl,
                 failure = request.failure,
                 pendingUrl = request.pendingUrl
             )
@@ -105,11 +108,16 @@ class DnsViewModel(
         urlCheck?.cancel()
         urlCheck = viewModelScope.launch {
             if (tunnel.state.value !in Running) return@launch preferences.setUrl(normalized)
-            val result = ask(normalized)
-            if (result is DohResult.Answer) {
-                preferences.setUrl(normalized)
-            } else {
-                request.update { it.copy(failure = result) }
+            request.update { it.copy(checkingUrl = true) }
+            try {
+                val result = ask(normalized)
+                if (result is DohResult.Answer) {
+                    preferences.setUrl(normalized)
+                } else {
+                    request.update { it.copy(failure = result) }
+                }
+            } finally {
+                request.update { it.copy(checkingUrl = false) }
             }
         }
     }
@@ -141,7 +149,8 @@ class DnsViewModel(
 
     fun turnOff() {
         probe?.cancel()
-        request.update { it.copy(starting = false, readyToConnect = false) }
+        urlCheck?.cancel()
+        request.update { it.copy(starting = false, readyToConnect = false, checkingUrl = false) }
         tunnel.stop()
     }
 
