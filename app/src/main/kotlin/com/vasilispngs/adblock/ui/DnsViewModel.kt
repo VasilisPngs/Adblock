@@ -41,13 +41,15 @@ data class DnsUiState(
     val vpnSettings: Boolean = false,
     val loaded: Boolean = false,
     val readyToConnect: Boolean = false,
-    val failure: DohResult? = null
+    val failure: DohResult? = null,
+    val pendingUrl: String? = null
 )
 
 private data class Request(
     val starting: Boolean = false,
     val readyToConnect: Boolean = false,
-    val failure: DohResult? = null
+    val failure: DohResult? = null,
+    val pendingUrl: String? = null
 )
 
 class DnsViewModel(
@@ -72,7 +74,8 @@ class DnsViewModel(
                 vpnSettings = tunnel.vpnSettings,
                 loaded = true,
                 readyToConnect = request.readyToConnect,
-                failure = request.failure
+                failure = request.failure,
+                pendingUrl = request.pendingUrl
             )
         }.stateIn(
             viewModelScope,
@@ -90,6 +93,15 @@ class DnsViewModel(
 
     init {
         selfUpdater.check()
+    }
+
+    fun proposeUrl(value: String) {
+        val normalized = dohUrl(value) ?: return
+        request.update { it.copy(pendingUrl = normalized) }
+    }
+
+    fun pendingUrlCleared() {
+        request.update { it.copy(pendingUrl = null) }
     }
 
     fun setUrl(value: String) {
