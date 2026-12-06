@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
@@ -43,8 +45,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.onConsumedWindowInsetsChanged
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -164,6 +168,8 @@ private val MaxListWidth = WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND.dp
 private val SmallSpacing = 8.dp
 private val HeaderSpacing = 20.dp
 private val OptionHeight = 56.dp
+private val TvOverscanHorizontal = 48.dp
+private val TvOverscanVertical = 27.dp
 private val InlineProgressSize = 24.dp
 private const val PREDICTIVE_BACK_EXIT_SCALE = 0.9f
 private const val PREDICTIVE_BACK_ENTER_SCALE = 1.1f
@@ -363,6 +369,14 @@ internal fun DnsScreen(
     val navigationBarScrim = !navigationBar && WindowInsets.navigationBars.getBottom(LocalDensity.current) > 0
     SideEffect(window, navigationBarScrim) { window?.isNavigationBarContrastEnforced = navigationBarScrim }
 
+    val context = LocalContext.current
+    val television = remember(context) { context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) }
+    val overscan = if (television) {
+        WindowInsets(TvOverscanHorizontal, TvOverscanVertical, TvOverscanHorizontal, TvOverscanVertical)
+    } else {
+        WindowInsets(0)
+    }
+
     NavigationSuiteScaffold(
         navigationItems = {
             TopLevelItems.forEach { (screen, item) ->
@@ -394,7 +408,7 @@ internal fun DnsScreen(
                 )
             }
         },
-        modifier = modifier,
+        modifier = modifier.windowInsetsPadding(overscan.only(WindowInsetsSides.Start)),
         navigationSuiteType = navigationSuiteType,
         navigationItemVerticalArrangement = Arrangement.Center
     ) {
@@ -403,7 +417,7 @@ internal fun DnsScreen(
                 scrollableState = if (screen == Screen.Home) homeListState else settingsListState,
                 state = if (screen == Screen.Home) homeBarState else settingsBarState
             )
-            val contentInsets = ScaffoldDefaults.contentWindowInsets
+            val contentInsets = ScaffoldDefaults.contentWindowInsets.add(overscan.only(WindowInsetsSides.Bottom + WindowInsetsSides.End))
             var consumedInsets by remember { mutableStateOf(WindowInsets(0)) }
             var snackbarHeight by remember { mutableIntStateOf(0) }
             BoxWithConstraints(modifier = Modifier.onConsumedWindowInsetsChanged { consumedInsets = it }) {
@@ -415,6 +429,7 @@ internal fun DnsScreen(
                     topBar = {
                         TopAppBar(
                             title = { Text(text = stringResource(TopLevelItems.getValue(screen).labelRes), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            windowInsets = TopAppBarDefaults.windowInsets.add(overscan.only(WindowInsetsSides.Top + WindowInsetsSides.End)),
                             contentPadding = PaddingValues(horizontal = sideMargin - CompactMargin),
                             scrollBehavior = scrollBehavior
                         )
@@ -887,14 +902,14 @@ private fun listItemColors() = MaterialTheme.colorScheme.surfaceContainer.let { 
 }
 
 @get:StringRes
-internal val ThemeMode.labelRes: Int
+private val ThemeMode.labelRes: Int
     get() = when (this) {
         ThemeMode.System -> R.string.theme_system
         ThemeMode.Light -> R.string.theme_light
         ThemeMode.Dark -> R.string.theme_dark
     }
 
-internal val TunnelState.labelRes: Int
+private val TunnelState.labelRes: Int
     get() = when (this) {
         TunnelState.Off -> R.string.tunnel_off
         TunnelState.Connecting -> R.string.tunnel_connecting
@@ -902,14 +917,14 @@ internal val TunnelState.labelRes: Int
         TunnelState.AlwaysOn, TunnelState.Lockdown -> R.string.tunnel_always_on
     }
 
-internal fun DohResult.text(resources: Resources): String =
+private fun DohResult.text(resources: Resources): String =
     if (this is DohResult.Rejected) {
         resources.getString(R.string.server_rejected, status)
     } else {
         resources.getString(R.string.server_unreachable).withCode(errorCode(), resources)
     }
 
-internal fun String.withCode(code: ErrorCode?, resources: Resources): String =
+private fun String.withCode(code: ErrorCode?, resources: Resources): String =
     code?.let { resources.getString(R.string.error_with_code, this, it.text(resources)) } ?: this
 
 private fun ErrorCode.text(resources: Resources): String = when (this) {
@@ -917,12 +932,12 @@ private fun ErrorCode.text(resources: Resources): String = when (this) {
     is ErrorCode.Named -> name
 }
 
-internal fun askForNotifications(context: Context, activity: Activity?): Boolean =
+private fun askForNotifications(context: Context, activity: Activity?): Boolean =
     context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
         activity?.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) == false
 
 @SuppressLint("BatteryLife")
-internal fun requestUnrestrictedBattery(context: Context) {
+private fun requestUnrestrictedBattery(context: Context) {
     if (context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)) return
     val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri())
     try {
@@ -931,7 +946,7 @@ internal fun requestUnrestrictedBattery(context: Context) {
     }
 }
 
-internal fun openSettings(context: Context, action: String) {
+private fun openSettings(context: Context, action: String) {
     try {
         context.startActivity(Intent(action))
     } catch (_: ActivityNotFoundException) {

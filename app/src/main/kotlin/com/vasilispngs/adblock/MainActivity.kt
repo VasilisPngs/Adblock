@@ -1,7 +1,6 @@
 package com.vasilispngs.adblock
 
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Bundle
 import android.view.View
@@ -15,9 +14,7 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vasilispngs.adblock.ui.DnsScreen
 import com.vasilispngs.adblock.ui.DnsViewModel
-import com.vasilispngs.adblock.ui.TvDnsScreen
 import com.vasilispngs.adblock.ui.theme.AdblockTheme
-import com.vasilispngs.adblock.ui.theme.AdblockTvTheme
 import com.vasilispngs.adblock.vpn.dohUrl
 
 class MainActivity : ComponentActivity() {
@@ -28,18 +25,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         WindowCompat.enableEdgeToEdge(window)
         if (savedInstanceState == null) openFromIntent(intent)
-        val isTv = packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
         setContent {
             val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
             themeMode?.let { current ->
-                if (isTv) {
-                    AdblockTvTheme {
-                        TvDnsScreen(viewModel = viewModel, themeMode = current)
-                    }
-                } else {
-                    AdblockTheme {
-                        DnsScreen(viewModel = viewModel, themeMode = current)
-                    }
+                AdblockTheme {
+                    DnsScreen(viewModel = viewModel, themeMode = current)
                 }
                 SideEffect { ready = true }
             }
