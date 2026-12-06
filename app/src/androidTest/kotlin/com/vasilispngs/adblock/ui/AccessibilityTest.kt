@@ -65,7 +65,7 @@ class AccessibilityTest {
 
     @Test
     fun settings() {
-        show(DnsUiState(url = SERVER), SelfUpdate.Available)
+        show(DnsUiState(url = SERVER), SelfUpdate.Idle)
 
         compose.onNodeWithText(string(R.string.settings)).performClick()
         checkLightAndDark()
@@ -74,10 +74,8 @@ class AccessibilityTest {
     }
 
     @Test
-    fun appUpdateDownload() {
-        show(DnsUiState(url = SERVER), SelfUpdate.Downloading(DOWNLOADED))
-
-        compose.onNodeWithText(string(R.string.settings)).performClick()
+    fun appUpdateAvailable() {
+        show(DnsUiState(url = SERVER), SelfUpdate.Available)
         checkLightAndDark()
     }
 
@@ -117,6 +115,5 @@ class AccessibilityTest {
     private companion object {
         const val SERVER = "https://adblock.example.workers.dev/dns-query/0123abcd"
         const val PRIVATE_DNS = "dns.google"
-        const val DOWNLOADED = 0.42f
     }
 }
