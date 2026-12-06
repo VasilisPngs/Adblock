@@ -28,6 +28,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -94,6 +95,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -111,6 +113,7 @@ import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -292,6 +295,7 @@ internal fun DnsScreen(
     val settingsBarState = rememberTopAppBarState()
     val homeFocus = remember { FocusRequester() }
     val settingsFocus = remember { FocusRequester() }
+    val snackbarFocus = remember { FocusRequester() }
     val inputModeManager = LocalInputModeManager.current
     val coroutineScope = rememberCoroutineScope()
     val resources = LocalResources.current
@@ -323,6 +327,7 @@ internal fun DnsScreen(
         if (result == SnackbarResult.ActionPerformed) onUpdateApp()
     }
 
+    val snackbarAction = snackbarHostState.currentSnackbarData?.visuals?.actionLabel != null
     val proposedUrl = uiState.pendingUrl
     LaunchedEffect(proposedUrl) {
         if (proposedUrl != null) {
@@ -392,7 +397,7 @@ internal fun DnsScreen(
                         } else {
                             end = activeFocus
                             if (first) up = FocusRequester.Cancel
-                            if (last) down = FocusRequester.Cancel
+                            if (last) down = if (snackbarAction) snackbarFocus else FocusRequester.Cancel
                         }
                     }
                 )
@@ -409,6 +414,7 @@ internal fun DnsScreen(
             )
             val contentInsets = ScaffoldDefaults.contentWindowInsets.add(overscan.only(WindowInsetsSides.Bottom + WindowInsetsSides.End))
             var consumedInsets by remember { mutableStateOf(WindowInsets(0)) }
+            var snackbarHeight by remember { mutableIntStateOf(0) }
             BoxWithConstraints(modifier = Modifier.onConsumedWindowInsetsChanged { consumedInsets = it }) {
                 val layoutDirection = LocalLayoutDirection.current
                 val insets = contentInsets.exclude(consumedInsets).asPaddingValues()
@@ -423,7 +429,16 @@ internal fun DnsScreen(
                             scrollBehavior = scrollBehavior
                         )
                     },
-                    snackbarHost = { if (screen == current) SnackbarHost(hostState = snackbarHostState) },
+                    snackbarHost = {
+                        Box(modifier = Modifier.onSizeChanged { snackbarHeight = it.height }) {
+                            if (screen == current) {
+                                SnackbarHost(
+                                    hostState = snackbarHostState,
+                                    modifier = Modifier.focusRequester(snackbarFocus)
+                                )
+                            }
+                        }
+                    },
                     contentWindowInsets = contentInsets
                 ) { padding ->
                     val density = LocalDensity.current
@@ -431,7 +446,7 @@ internal fun DnsScreen(
                         start = padding.calculateStartPadding(layoutDirection) + sideMargin,
                         top = padding.calculateTopPadding(),
                         end = padding.calculateEndPadding(layoutDirection) + sideMargin,
-                        bottom = padding.calculateBottomPadding() + margin
+                        bottom = padding.calculateBottomPadding() + margin + with(density) { snackbarHeight.toDp() }
                     )
                     val platformScroll = LocalBringIntoViewSpec.current
                     val focusScroll = remember(platformScroll, density) { FocusScroll(platformScroll, density) }
