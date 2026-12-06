@@ -223,6 +223,7 @@ fun DnsScreen(
         viewModel.turnOn()
     }
 
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.checkSelfUpdate() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
 
     if (uiState.readyToConnect) {
