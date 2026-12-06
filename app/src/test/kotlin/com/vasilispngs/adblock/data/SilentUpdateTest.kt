@@ -116,7 +116,7 @@ class SilentUpdateTest {
         )
         val updater = SelfUpdater(
             context = context,
-            scope = backgroundScope,
+            scope = this,
             open = { url -> FakeConnection(url, responses.removeFirst()) { seenTags += it["If-None-Match"] } },
             now = { now },
             ioDispatcher = dispatcher
@@ -154,7 +154,7 @@ class SilentUpdateTest {
         var calls = 0
         val updater = SelfUpdater(
             context = context,
-            scope = backgroundScope,
+            scope = this,
             open = { url ->
                 calls++
                 when (calls) {
