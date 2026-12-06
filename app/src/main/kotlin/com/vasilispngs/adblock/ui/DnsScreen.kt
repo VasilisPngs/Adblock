@@ -94,6 +94,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -256,6 +257,7 @@ fun DnsScreen(
                 }
             },
             onUrlChange = viewModel::setUrl,
+            onPendingUrlCleared = viewModel::pendingUrlCleared,
             onPrivateDns = { openSettings(context, Settings.ACTION_WIRELESS_SETTINGS) },
             onVpnSettings = { openSettings(context, Settings.ACTION_VPN_SETTINGS) },
             themeMode = themeMode,
@@ -279,6 +281,7 @@ internal fun DnsScreen(
     onThemeChange: (ThemeMode) -> Unit,
     selfUpdate: SelfUpdate,
     onUpdateApp: () -> Unit,
+    onPendingUrlCleared: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val backStack = rememberSerializable(serializer = serializer()) { NavBackStack<Screen>(Screen.Home) }
@@ -293,6 +296,14 @@ internal fun DnsScreen(
     val settingsFocus = remember { FocusRequester() }
     val inputModeManager = LocalInputModeManager.current
     val coroutineScope = rememberCoroutineScope()
+
+    val proposedUrl = uiState.pendingUrl
+    LaunchedEffect(proposedUrl) {
+        if (proposedUrl != null) {
+            themeDialog = false
+            backStack.subList(1, backStack.size).clear()
+        }
+    }
 
     LaunchedEffect(Unit) {
         if (inputModeManager.inputMode == InputMode.Keyboard) homeFocus.requestFocus()
@@ -449,15 +460,22 @@ internal fun DnsScreen(
         )
     }
 
-    if (editing) {
-        UrlDialog(
-            current = uiState.url,
-            onDismiss = { editing = false },
-            onSave = { url ->
-                editing = false
-                onUrlChange(url)
-            }
-        )
+    val dialogUrl = proposedUrl ?: if (editing) uiState.url else null
+    if (dialogUrl != null) {
+        key(proposedUrl) {
+            UrlDialog(
+                current = dialogUrl,
+                onDismiss = {
+                    editing = false
+                    if (proposedUrl != null) onPendingUrlCleared()
+                },
+                onSave = { url ->
+                    editing = false
+                    if (proposedUrl != null) onPendingUrlCleared()
+                    onUrlChange(url)
+                }
+            )
+        }
     }
 }
 
