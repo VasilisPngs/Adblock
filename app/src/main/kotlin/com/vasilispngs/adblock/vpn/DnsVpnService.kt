@@ -30,6 +30,7 @@ import kotlin.concurrent.thread
 class DnsVpnService : VpnService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val container by lazy { appContainer }
+    @Volatile
     private var tunnel: ParcelFileDescriptor? = null
     private var connecting: Job? = null
 
@@ -121,6 +122,7 @@ class DnsVpnService : VpnService() {
             val query = parseDnsQuery(packet, length) ?: continue
             val url = server
             doh.resolve(url, query.message) { result ->
+                if (this.tunnel !== tunnel) return@resolve
                 val message = (result as? DohResult.Answer)?.message ?: serverFailure(query.message)
                 try {
                     output.write(dnsResponsePacket(query, message))
