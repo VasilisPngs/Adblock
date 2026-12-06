@@ -917,14 +917,14 @@ private val TunnelState.labelRes: Int
         TunnelState.AlwaysOn, TunnelState.Lockdown -> R.string.tunnel_always_on
     }
 
-private fun DohResult.text(resources: Resources): String =
+internal fun DohResult.text(resources: Resources): String =
     if (this is DohResult.Rejected) {
         resources.getString(R.string.server_rejected, status)
     } else {
         resources.getString(R.string.server_unreachable).withCode(errorCode(), resources)
     }
 
-private fun String.withCode(code: ErrorCode?, resources: Resources): String =
+internal fun String.withCode(code: ErrorCode?, resources: Resources): String =
     code?.let { resources.getString(R.string.error_with_code, this, it.text(resources)) } ?: this
 
 private fun ErrorCode.text(resources: Resources): String = when (this) {
