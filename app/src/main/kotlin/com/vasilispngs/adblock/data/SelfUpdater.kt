@@ -33,7 +33,7 @@ import java.security.MessageDigest
 
 internal const val UPDATED_MARKER = "self-update"
 
-private class Release(val url: String, val size: Long, val digest: String)
+private class Release(val url: String, val digest: String)
 
 class SelfUpdater(
     private val context: Context,
@@ -68,7 +68,7 @@ class SelfUpdater(
         if (work?.isActive == true) return
         val newer = release ?: return
         if (state.value != SelfUpdate.Available && state.value !is SelfUpdate.Failed) return
-        state.value = SelfUpdate.Downloading(0f)
+        state.value = SelfUpdate.Downloading
         work = scope.launch {
             if (download(newer)) install(newer)
         }
@@ -83,28 +83,21 @@ class SelfUpdater(
         if (context.packageManager.packageInstaller.mySessions.isEmpty()) {
             File(context.noBackupFilesDir, UPDATED_MARKER).delete()
         }
-        val assets = fetch(RELEASE_URL, GITHUB_HEADERS) { input, _ -> JSONObject(input.reader().readText()).getJSONArray("assets") }
+        val assets = fetch(RELEASE_URL, GITHUB_HEADERS) { JSONObject(it.reader().readText()).getJSONArray("assets") }
         val asset = (0 until assets.length()).map(assets::getJSONObject).firstOrNull { it.getString("name") == APK_NAME }
             ?: throw IOException("No $APK_NAME in the release")
         val installed = File(context.applicationInfo.sourceDir).inputStream().use(::sha256)
-        Release(asset.getString("browser_download_url"), asset.getLong("size"), asset.getString("digest"))
+        Release(asset.getString("browser_download_url"), asset.getString("digest"))
             .takeIf { it.digest != installed }
     }
 
     private suspend fun download(release: Release): Boolean {
-        state.value = SelfUpdate.Downloading(0f)
+        state.value = SelfUpdate.Downloading
         val downloaded = try {
             withContext(Dispatchers.IO) {
-                fetch(release.url) { input, length ->
-                    val total = length.takeIf { it > 0 } ?: release.size
+                fetch(release.url) { input ->
                     apk.outputStream().use { output ->
-                        var copied = 0L
-                        sha256(input) { buffer, read ->
-                            output.write(buffer, 0, read)
-                            copied += read
-                            val progress = if (total > 0L) (copied.toFloat() / total).coerceIn(0f, 1f) else 0f
-                            state.value = SelfUpdate.Downloading(progress)
-                        }
+                        sha256(input) { buffer, read -> output.write(buffer, 0, read) }
                     }
                 } == release.digest
             }
@@ -207,14 +200,14 @@ class SelfUpdater(
         }
     }
 
-    private fun <T> fetch(url: String, headers: Map<String, String> = emptyMap(), read: (InputStream, Long) -> T): T {
+    private fun <T> fetch(url: String, headers: Map<String, String> = emptyMap(), read: (InputStream) -> T): T {
         val connection = open(URL(url)) as HttpURLConnection
         connection.connectTimeout = TIMEOUT_MILLIS
         connection.readTimeout = TIMEOUT_MILLIS
         headers.forEach(connection::setRequestProperty)
         try {
             if (connection.responseCode != HttpURLConnection.HTTP_OK) throw HttpStatusException(connection.responseCode)
-            return connection.inputStream.use { read(it, connection.contentLengthLong) }
+            return connection.inputStream.use(read)
         } finally {
             connection.disconnect()
         }

@@ -19,7 +19,6 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -62,9 +61,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FadeThroughNavigationTransitions
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -73,8 +70,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.ScrimDefaults
 import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -82,7 +81,6 @@ import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarState
-import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItem
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
@@ -154,7 +152,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.serializer
-import kotlin.math.roundToInt
 
 private val CompactMargin = 16.dp
 private val ContentMargin = 16.dp
@@ -175,7 +172,6 @@ private val PredictiveBackEnterFade = Easing {
 }
 private val DialogBlurRadius = 15.dp
 private const val BLURRED_SCRIM_ALPHA = 0.2f
-private const val TABULAR_FIGURES = "tnum"
 
 @Serializable
 private sealed interface Screen : NavKey {
@@ -296,6 +292,34 @@ internal fun DnsScreen(
     val settingsFocus = remember { FocusRequester() }
     val inputModeManager = LocalInputModeManager.current
     val coroutineScope = rememberCoroutineScope()
+    val resources = LocalResources.current
+    val hasMessage = uiState.failure != null
+
+    LaunchedEffect(selfUpdate, hasMessage) {
+        if (hasMessage || selfUpdate == SelfUpdate.Idle) return@LaunchedEffect
+        val result = when (selfUpdate) {
+            SelfUpdate.Available -> snackbarHostState.showSnackbar(
+                message = resources.getString(R.string.self_update_available),
+                actionLabel = resources.getString(R.string.self_update_install),
+                duration = SnackbarDuration.Indefinite
+            )
+            SelfUpdate.Downloading -> snackbarHostState.showSnackbar(
+                message = resources.getString(R.string.self_update_downloading),
+                duration = SnackbarDuration.Indefinite
+            )
+            SelfUpdate.Installing -> snackbarHostState.showSnackbar(
+                message = resources.getString(R.string.self_update_installing),
+                duration = SnackbarDuration.Indefinite
+            )
+            is SelfUpdate.Failed -> snackbarHostState.showSnackbar(
+                message = resources.getString(R.string.self_update_failed).withCode(selfUpdate.code, resources),
+                actionLabel = resources.getString(R.string.try_again),
+                duration = SnackbarDuration.Indefinite
+            )
+            SelfUpdate.Idle -> return@LaunchedEffect
+        }
+        if (result == SnackbarResult.ActionPerformed) onUpdateApp()
+    }
 
     val proposedUrl = uiState.pendingUrl
     LaunchedEffect(proposedUrl) {
@@ -432,9 +456,7 @@ internal fun DnsScreen(
                                 focus = settingsFocus,
                                 contentPadding = contentPadding,
                                 themeMode = themeMode,
-                                onTheme = { themeDialog = true },
-                                selfUpdate = selfUpdate,
-                                onUpdateApp = onUpdateApp
+                                onTheme = { themeDialog = true }
                             )
                         }
                     }
@@ -643,9 +665,7 @@ private fun SettingsView(
     focus: FocusRequester,
     contentPadding: PaddingValues,
     themeMode: ThemeMode,
-    onTheme: () -> Unit,
-    selfUpdate: SelfUpdate,
-    onUpdateApp: () -> Unit
+    onTheme: () -> Unit
 ) {
     val motion = MaterialTheme.motionScheme
     val fade = motion.defaultEffectsSpec<Float>()
@@ -661,16 +681,6 @@ private fun SettingsView(
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
     ) {
-        if (selfUpdate != SelfUpdate.Idle) {
-            item(key = "app-update") {
-                AppUpdateItem(
-                    status = selfUpdate,
-                    onUpdate = onUpdateApp,
-                    modifier = reveal.modifier.animateItem(fade, placement, fade)
-                )
-            }
-        }
-
         item(key = "appearance") {
             SectionHeader(text = stringResource(R.string.appearance), modifier = Modifier.animateItem(fade, placement, fade))
         }
@@ -680,60 +690,12 @@ private fun SettingsView(
                 onClick = onTheme,
                 shapes = ListItemDefaults.segmentedShapes(0, 1),
                 colors = listItemColors(),
-                modifier = (if (selfUpdate == SelfUpdate.Idle) reveal.modifier else Modifier).animateItem(fade, placement, fade),
+                modifier = reveal.modifier.animateItem(fade, placement, fade),
                 supportingContent = { Text(text = stringResource(themeMode.labelRes)) }
             ) {
                 Text(text = stringResource(R.string.theme))
             }
         }
-    }
-}
-
-@Composable
-private fun AppUpdateItem(status: SelfUpdate, onUpdate: () -> Unit, modifier: Modifier = Modifier) {
-    val shapes = ListItemDefaults.segmentedShapes(0, 1)
-    val headline = @Composable { Text(text = stringResource(R.string.self_update_available)) }
-    val supporting = @Composable {
-        when (status) {
-            is SelfUpdate.Downloading -> {
-                val animatedProgress by animateFloatAsState(
-                    targetValue = status.progress,
-                    animationSpec = WavyProgressIndicatorDefaults.ProgressAnimationSpec,
-                    label = "progress"
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(SmallSpacing)) {
-                    Text(
-                        text = stringResource(R.string.self_update_downloading, (status.progress * 100).roundToInt()),
-                        style = LocalTextStyle.current.copy(fontFeatureSettings = TABULAR_FIGURES)
-                    )
-                    LinearWavyProgressIndicator(progress = { animatedProgress }, modifier = Modifier.fillMaxWidth())
-                }
-            }
-            SelfUpdate.Installing -> Column(verticalArrangement = Arrangement.spacedBy(SmallSpacing)) {
-                Text(text = stringResource(R.string.self_update_installing))
-                LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-            is SelfUpdate.Failed -> Text(text = stringResource(R.string.self_update_failed).withCode(status.code, LocalResources.current))
-            else -> Text(text = stringResource(R.string.self_update_install))
-        }
-    }
-    if (status == SelfUpdate.Available || status is SelfUpdate.Failed) {
-        SegmentedListItem(
-            onClick = onUpdate,
-            shapes = shapes,
-            colors = listItemColors(),
-            modifier = modifier,
-            supportingContent = supporting,
-            content = headline
-        )
-    } else {
-        SegmentedListItem(
-            shapes = shapes,
-            colors = listItemColors(),
-            modifier = modifier,
-            supportingContent = supporting,
-            content = headline
-        )
     }
 }
 
