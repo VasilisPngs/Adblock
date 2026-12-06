@@ -1,13 +1,17 @@
 package com.vasilispngs.adblock.ui.theme
 
 import android.app.UiModeManager
+import android.content.pm.PackageManager
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalRippleThemeConfiguration
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.RippleDefaults
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
@@ -347,12 +351,24 @@ fun AdblockTheme(
         contrast >= MEDIUM_CONTRAST -> if (darkTheme) DarkMediumContrastColorScheme else LightMediumContrastColorScheme
         else -> if (darkTheme) DarkDefaultColorScheme else LightDefaultColorScheme
     }
+    val context = LocalContext.current
+    val rippleTheme = remember(context) {
+        if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)) {
+            RippleDefaults.InsetFocusRingThemeConfiguration
+        } else {
+            RippleDefaults.ThemeConfiguration
+        }
+    }
     MaterialExpressiveTheme(
         colorScheme = colorScheme,
         motionScheme = MotionScheme.expressive(),
-        typography = AppTypography,
-        content = content
-    )
+        typography = AppTypography
+    ) {
+        CompositionLocalProvider(
+            LocalRippleThemeConfiguration provides rippleTheme,
+            content = content
+        )
+    }
 }
 
 @Composable

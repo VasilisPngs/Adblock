@@ -87,6 +87,7 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -101,6 +102,7 @@ import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -778,6 +780,7 @@ private fun ThemeDialog(
         },
         title = { Text(text = stringResource(R.string.theme)) },
         text = {
+            val optionShape = MaterialTheme.shapes.large
             Column(modifier = Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
                 ThemeMode.entries.forEach { mode ->
                     val selected = mode == current
@@ -786,7 +789,15 @@ private fun ThemeDialog(
                             .fillMaxWidth()
                             .then(if (selected) Modifier.focusRequester(focus) else Modifier)
                             .height(OptionHeight)
-                            .selectable(selected = selected, onClick = { onSelect(mode) }, role = Role.RadioButton),
+                            .clip(optionShape)
+                            .selectable(
+                                selected = selected,
+                                interactionSource = null,
+                                indication = ripple(focusRingShape = optionShape),
+                                role = Role.RadioButton,
+                                onClick = { onSelect(mode) }
+                            )
+                            .padding(horizontal = SmallSpacing),
                         horizontalArrangement = Arrangement.spacedBy(ContentMargin),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
