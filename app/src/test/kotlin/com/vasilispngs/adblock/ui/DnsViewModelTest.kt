@@ -11,7 +11,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -65,7 +65,7 @@ class DnsViewModelTest {
             preferences = DnsPreferences(dnsStore),
             appPreferences = AppPreferences(context, appStore),
             tunnel = tunnel,
-            privateDnsServer = emptyFlow(),
+            privateDnsServer = flowOf(null),
             selfUpdater = SelfUpdater(context, backgroundScope, { throw IOException() }),
             resolve = { _, _ -> gate.await() }
         )
