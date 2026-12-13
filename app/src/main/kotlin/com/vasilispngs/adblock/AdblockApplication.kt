@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.http.ConnectionMigrationOptions
-import android.net.http.DnsOptions
 import android.net.http.HttpEngine
 import android.net.http.QuicOptions
 import androidx.compose.material3.ComposeMaterial3Flags
@@ -41,22 +40,6 @@ class AppContainer(context: Context) {
                 .setIdleConnectionTimeout(Duration.ofSeconds(QUIC_IDLE_TIMEOUT_SECONDS))
                 .build()
         )
-        .setDnsOptions(
-            DnsOptions.Builder()
-                .setUseHttpStackDnsResolver(DnsOptions.DNS_OPTION_ENABLED)
-                .setPersistHostCache(DnsOptions.DNS_OPTION_ENABLED)
-                .setStaleDns(DnsOptions.DNS_OPTION_ENABLED)
-                .setStaleDnsOptions(
-                    DnsOptions.StaleDnsOptions.Builder()
-                        .setFreshLookupTimeout(Duration.ZERO)
-                        .setMaxExpiredDelay(Duration.ofHours(STALE_DNS_HOURS))
-                        .setAllowCrossNetworkUsage(DnsOptions.DNS_OPTION_DISABLED)
-                        .setUseStaleOnNameNotResolved(DnsOptions.DNS_OPTION_ENABLED)
-                        .build()
-                )
-                .setPreestablishConnectionsToStaleDnsResults(DnsOptions.DNS_OPTION_ENABLED)
-                .build()
-        )
         .setConnectionMigrationOptions(
             ConnectionMigrationOptions.Builder()
                 .setDefaultNetworkMigration(ConnectionMigrationOptions.MIGRATION_OPTION_ENABLED)
@@ -80,4 +63,3 @@ private const val HTTP_STORAGE = "http"
 private const val HTTP_CACHE_BYTES = 1L shl 20
 private const val QUIC_SERVER_CONFIGS = 4
 private const val QUIC_IDLE_TIMEOUT_SECONDS = 120L
-private const val STALE_DNS_HOURS = 24L

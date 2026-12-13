@@ -24,7 +24,7 @@ private const val HTTP_OK = 200
 private const val READ_SIZE = 4096
 private const val MAX_POOLED_BUFFERS = 16
 private const val QR = 0x80
-private const val REQUEST_TIMEOUT_MILLIS = 4_000L
+private const val REQUEST_TIMEOUT_MILLIS = 5_000L
 private const val MAX_IN_FLIGHT = 128
 private const val ERROR_TIMED_OUT = "ERROR_TIMED_OUT"
 private const val ERROR_OVERLOADED = "ERROR_OVERLOADED"
@@ -125,6 +125,7 @@ class DohClient(
         private val wire = zeroId(query)
         private val requestUrl = dohRequest(url, wire)
         private val lock = Any()
+        private var currentAttempt: Attempt? = null
         private var currentRequest: UrlRequest? = null
         private var timeout: ScheduledFuture<*>? = null
         private var retried = false
@@ -135,10 +136,11 @@ class DohClient(
             val request = buildRequest(requestUrl, attempt)
             synchronized(lock) {
                 if (finished) return
+                currentAttempt = attempt
                 currentRequest = request
-                timeout = executor.schedule({ expire(request) }, timeoutMillis, TimeUnit.MILLISECONDS)
+                request.start()
+                timeout = executor.schedule({ expire(attempt) }, timeoutMillis, TimeUnit.MILLISECONDS)
             }
-            request.start()
         }
 
         fun abort() {
@@ -147,6 +149,7 @@ class DohClient(
                 finished = true
                 timeout?.cancel(false)
                 timeout = null
+                currentAttempt = null
                 val request = currentRequest
                 currentRequest = null
                 request
@@ -155,31 +158,34 @@ class DohClient(
             toCancel?.cancel()
         }
 
-        fun complete(request: UrlRequest, outcome: DohResult) {
+        fun complete(attempt: Attempt, outcome: DohResult) {
             synchronized(lock) {
-                if (finished || currentRequest !== request) return
+                if (finished || currentAttempt !== attempt) return
                 finished = true
                 timeout?.cancel(false)
                 timeout = null
+                currentAttempt = null
                 currentRequest = null
             }
             onRelease(this)
             onResult(outcome)
         }
 
-        fun fail(request: UrlRequest, error: HttpException) {
+        fun fail(attempt: Attempt, error: HttpException) {
             val retry = synchronized(lock) {
-                if (finished || currentRequest !== request) return
+                if (finished || currentAttempt !== attempt) return
                 if (!retried && error is NetworkException && error.isImmediatelyRetryable) {
                     retried = true
                     timeout?.cancel(false)
                     timeout = null
+                    currentAttempt = null
                     currentRequest = null
                     true
                 } else {
                     finished = true
                     timeout?.cancel(false)
                     timeout = null
+                    currentAttempt = null
                     currentRequest = null
                     false
                 }
@@ -191,6 +197,8 @@ class DohClient(
                     synchronized(lock) {
                         if (finished) return
                         finished = true
+                        currentAttempt = null
+                        currentRequest = null
                     }
                     onRelease(this)
                     onResult(DohResult.Unreachable(throwable.errorCode()))
@@ -210,16 +218,18 @@ class DohClient(
             return outcome
         }
 
-        private fun expire(request: UrlRequest) {
+        private fun expire(attempt: Attempt) {
             val toCancel = synchronized(lock) {
-                if (finished || currentRequest !== request) return
+                if (finished || currentAttempt !== attempt) return
                 finished = true
                 timeout = null
+                currentAttempt = null
+                val request = currentRequest
                 currentRequest = null
                 request
             }
             onRelease(this)
-            toCancel.cancel()
+            toCancel?.cancel()
             onResult(DohResult.Unreachable(ErrorCode.Named(ERROR_TIMED_OUT)))
         }
     }
@@ -284,17 +294,17 @@ class DohClient(
 
         override fun onSucceeded(request: UrlRequest, info: UrlResponseInfo) {
             recycleBuffer()
-            call.complete(request, call.answer(body?.toByteArray() ?: first ?: ByteArray(0)))
+            call.complete(this, call.answer(body?.toByteArray() ?: first ?: ByteArray(0)))
         }
 
         override fun onFailed(request: UrlRequest, info: UrlResponseInfo?, error: HttpException) {
             recycleBuffer()
-            call.fail(request, error)
+            call.fail(this, error)
         }
 
         override fun onCanceled(request: UrlRequest, info: UrlResponseInfo?) {
             recycleBuffer()
-            call.complete(request, cancelResult)
+            call.complete(this, cancelResult)
         }
     }
 }
