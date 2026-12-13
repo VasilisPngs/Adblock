@@ -50,7 +50,6 @@ class AccessibilityTest {
             tunnel = TunnelState.On,
             vpnSettings = true,
             batteryOptimized = true,
-            unusedRestrictions = true,
             privateDnsServer = PRIVATE_DNS
         )
     )

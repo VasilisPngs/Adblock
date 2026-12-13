@@ -278,7 +278,6 @@ fun DnsScreen(
             onVpnSettings = { openSettings(context, Settings.ACTION_VPN_SETTINGS) },
             onBatteryOptimization = requestBattery,
             onAppSettings = { launchSettings(settingsLauncher, listOf(appDetailsIntent(context))) },
-            onUnusedRestrictions = { launchSettings(settingsLauncher, unusedRestrictionsIntents(context)) },
             themeMode = themeMode,
             onThemeChange = viewModel::setThemeMode,
             selfUpdate = selfUpdate,
@@ -303,7 +302,6 @@ internal fun DnsScreen(
     onPendingUrlCleared: () -> Unit = {},
     onBatteryOptimization: () -> Unit = {},
     onAppSettings: () -> Unit = {},
-    onUnusedRestrictions: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val backStack = rememberSerializable(serializer = serializer()) { NavBackStack<Screen>(Screen.Home) }
@@ -487,8 +485,7 @@ internal fun DnsScreen(
                                 onPrivateDns = onPrivateDns,
                                 onVpnSettings = onVpnSettings,
                                 onBatteryOptimization = onBatteryOptimization,
-                                onAppSettings = onAppSettings,
-                                onUnusedRestrictions = onUnusedRestrictions
+                                onAppSettings = onAppSettings
                             )
                             Screen.Settings -> SettingsView(
                                 listState = settingsListState,
@@ -550,7 +547,6 @@ private enum class HomeRow {
     Lockdown,
     BackgroundRestricted,
     BatteryOptimization,
-    UnusedRestrictions,
     PrivateDns
 }
 
@@ -568,8 +564,7 @@ private fun HomeView(
     onPrivateDns: () -> Unit,
     onVpnSettings: () -> Unit,
     onBatteryOptimization: () -> Unit,
-    onAppSettings: () -> Unit,
-    onUnusedRestrictions: () -> Unit
+    onAppSettings: () -> Unit
 ) {
     val motion = MaterialTheme.motionScheme
     val fade = motion.defaultEffectsSpec<Float>()
@@ -588,7 +583,6 @@ private fun HomeView(
         } else if (on && uiState.batteryOptimized) {
             add(HomeRow.BatteryOptimization)
         }
-        if (on && uiState.unusedRestrictions) add(HomeRow.UnusedRestrictions)
         if (uiState.privateDnsServer != null) add(HomeRow.PrivateDns)
     }
     LazyColumn(
@@ -725,18 +719,6 @@ private fun HomeView(
                         supportingContent = { Text(text = stringResource(R.string.battery_optimization_description)) }
                     ) {
                         Text(text = stringResource(R.string.battery_optimization_on))
-                    }
-                }
-
-                HomeRow.UnusedRestrictions -> {
-                    SegmentedListItem(
-                        onClick = onUnusedRestrictions,
-                        modifier = animated,
-                        shapes = shapes,
-                        colors = listItemColors(),
-                        supportingContent = { Text(text = stringResource(R.string.unused_app_restrictions_description)) }
-                    ) {
-                        Text(text = stringResource(R.string.unused_app_restrictions))
                     }
                 }
 
@@ -1016,14 +998,6 @@ private fun batterySettingsIntents(context: Context): List<Intent> {
     return listOf(
         Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, packageUri),
         Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
-        appDetailsIntent(context)
-    )
-}
-
-private fun unusedRestrictionsIntents(context: Context): List<Intent> {
-    val packageUri = "package:${context.packageName}".toUri()
-    return listOf(
-        Intent(Intent.ACTION_AUTO_REVOKE_PERMISSIONS, packageUri),
         appDetailsIntent(context)
     )
 }
