@@ -63,13 +63,20 @@ class DohClient(
             onResult(DohResult.Unreachable(ErrorCode.Named(ERROR_OVERLOADED)))
             return
         }
-        lateinit var tracked: ActiveRequest
+        var tracked: ActiveRequest? = null
         val exchange = Exchange(query, onResult) {
-            if (active.remove(tracked)) inFlight.decrementAndGet()
+            tracked?.let(active::remove)
+            inFlight.decrementAndGet()
         }
-        val request = buildRequest(url, query, exchange)
-        tracked = ActiveRequest(request, exchange)
-        active.add(tracked)
+        val request = try {
+            buildRequest(url, query, exchange)
+        } catch (exception: Throwable) {
+            inFlight.decrementAndGet()
+            throw exception
+        }
+        val entry = ActiveRequest(request, exchange)
+        tracked = entry
+        active.add(entry)
         scheduleTimeout(request, exchange)
         request.start()
     }

@@ -21,6 +21,7 @@ internal class DnsCache(
         val qClass: Int,
         val recursionDesired: Boolean,
         val checkingDisabled: Boolean,
+        val edns: Boolean,
         val dnssecOk: Boolean
     )
 
@@ -97,13 +98,14 @@ internal class DnsCache(
         val qClass = message.u16(offset + 2)
         var cursor = offset + 4
         var dnssecOk = false
-        if (arCount == 1) {
+        val edns = arCount == 1
+        if (edns) {
             cursor = skipName(message, cursor) ?: return null
             if (cursor + 10 > message.size) return null
             if (message.u16(cursor) != OPT_TYPE) return null
             val optFlags = message.u16(cursor + 6)
             val rdLength = message.u16(cursor + 8)
-            if (cursor + 10 + rdLength > message.size) return null
+            if (rdLength != 0 || cursor + 10 > message.size) return null
             dnssecOk = (optFlags and 0x8000) != 0
         }
         return Key(
@@ -112,6 +114,7 @@ internal class DnsCache(
             qClass = qClass,
             recursionDesired = (flags and 0x0100) != 0,
             checkingDisabled = (flags and 0x0010) != 0,
+            edns = edns,
             dnssecOk = dnssecOk
         )
     }

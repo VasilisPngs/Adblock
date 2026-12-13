@@ -31,6 +31,9 @@ class DohUrlTest {
             "https:///dns-query",
             "https://bad host/dns-query",
             "https://adblock.example.workers.dev/dns-query#fragment",
+            "https://user:pass@dns.example/dns-query",
+            "https://dns.example:0/dns-query",
+            "https://dns.example:99999/dns-query",
             "https://${"a".repeat(64)}.example/dns-query",
             "https://${List(4) { "a".repeat(63) }.joinToString(".")}.example/dns-query"
         ).forEach { assertNull(it, dohUrl(it)) }

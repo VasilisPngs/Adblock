@@ -117,7 +117,12 @@ class DnsVpnService : VpnService() {
             .setBlocking(false)
             .setConfigureIntent(openApp())
             .establish() ?: return false
-        val wake = Os.pipe()
+        val wake = try {
+            Os.pipe()
+        } catch (exception: Throwable) {
+            val _ = runCatching { established.close() }
+            throw exception
+        }
         synchronized(writeLock) {
             tunnel = established
             wakeWrite = wake[1]
@@ -202,13 +207,14 @@ class DnsVpnService : VpnService() {
     }
 
     private fun close() {
-        val current = synchronized(writeLock) {
+        val (current, wake) = synchronized(writeLock) {
             val active = tunnel
+            val pipe = wakeWrite
             tunnel = null
-            active
-        }
-        wakeWrite?.let { fd ->
             wakeWrite = null
+            active to pipe
+        }
+        wake?.let { fd ->
             val _ = runCatching { Os.write(fd, byteArrayOf(1), 0, 1) }
             val _ = runCatching { Os.close(fd) }
         }
