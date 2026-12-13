@@ -600,8 +600,7 @@ private fun HomeView(
             val animated = Modifier.animateItem(fade, placement, fade)
             when (row) {
                 HomeRow.Dns -> {
-                    val supporting = @Composable { Text(text = stringResource(uiState.tunnel.labelRes)) }
-                    val title = @Composable { Text(text = stringResource(R.string.dns_over_https)) }
+                    val title = @Composable { Text(text = stringResource(uiState.tunnel.labelRes)) }
                     if (uiState.tunnel == TunnelState.AlwaysOn || lockdown) {
                         SegmentedListItem(
                             checked = true,
@@ -611,7 +610,6 @@ private fun HomeView(
                                 .semantics { role = Role.Switch },
                             shapes = shapes,
                             colors = listItemColors(),
-                            supportingContent = supporting,
                             trailingContent = { Switch(checked = true, onCheckedChange = null, enabled = false) },
                             content = title
                         )
@@ -624,7 +622,6 @@ private fun HomeView(
                                 .semantics { role = Role.Switch },
                             shapes = shapes,
                             colors = listItemColors(),
-                            supportingContent = supporting,
                             trailingContent = { Switch(checked = on, onCheckedChange = null) },
                             content = title
                         )
@@ -965,12 +962,12 @@ private val ThemeMode.labelRes: Int
         ThemeMode.Dark -> R.string.theme_dark
     }
 
+@get:StringRes
 private val TunnelState.labelRes: Int
     get() = when (this) {
-        TunnelState.Off -> R.string.tunnel_off
+        TunnelState.Off -> R.string.protection_off
         TunnelState.Connecting -> R.string.tunnel_connecting
-        TunnelState.On -> R.string.tunnel_on
-        TunnelState.AlwaysOn, TunnelState.Lockdown -> R.string.tunnel_always_on
+        TunnelState.On, TunnelState.AlwaysOn, TunnelState.Lockdown -> R.string.protection_on
     }
 
 internal fun DohResult.text(resources: Resources): String =
