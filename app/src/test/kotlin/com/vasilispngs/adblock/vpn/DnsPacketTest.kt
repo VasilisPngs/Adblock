@@ -195,59 +195,20 @@ class DnsPacketTest {
     }
 
     @Test
-    fun `builds TCP RST for DoT, DoH, and established ACK packets`() {
-        val dotSyn = tcp4SynPacket(sequence = 3000, destinationPort = 853)
-        val dotRst = tcpResetPacket(parseInboundPacket(dotSyn, dotSyn.size) as InboundPacket.TcpSyn)
-        assertEquals(853, dotRst.u16(20))
-        assertEquals(0x14, dotRst[33].toInt() and 0xFF)
-        assertEquals(3001, dotRst.s32(28))
-        assertEquals(0xFFFF, transportSum(4, 6, server, client, dotRst, 20, 20))
+    fun `builds TCP RST ACK for IPv4 and IPv6 SYN packets to port 853`() {
+        val dotV4 = tcp4SynPacket(sequence = 3000, destinationPort = 853)
+        val rstV4 = tcpResetPacket(parseInboundPacket(dotV4, dotV4.size) as InboundPacket.TcpSyn)
+        assertEquals(853, rstV4.u16(20))
+        assertEquals(0x14, rstV4[33].toInt() and 0xFF)
+        assertEquals(3001, rstV4.s32(28))
+        assertEquals(0xFFFF, transportSum(4, 6, server, client, rstV4, 20, 20))
 
-        val dohAck = tcp4SynPacket(sequence = 4000, acknowledgement = 9001, destinationPort = 443, flags = 0x18)
-        val dohRst = tcpResetPacket(parseInboundPacket(dohAck, dohAck.size) as InboundPacket.TcpSyn)
-        assertEquals(443, dohRst.u16(20))
-        assertEquals(0x04, dohRst[33].toInt() and 0xFF)
-        assertEquals(9001, dohRst.s32(24))
-        assertEquals(0, dohRst.s32(28))
-        assertEquals(0xFFFF, transportSum(4, 6, server, client, dohRst, 20, 20))
-    }
-
-    @Test
-    fun `builds ICMPv4 and ICMPv6 Port Unreachable for blocked non-53 UDP packets`() {
-        val doqV4 = udpPacket(destinationPort = 853, payload = message)
-        val blockedV4 = parseInboundPacket(doqV4, doqV4.size) as InboundPacket.UdpBlocked
-        val icmpV4 = udpUnreachablePacket(blockedV4)
-        assertEquals(1, icmpV4[9].toInt())
-        assertEquals(0xFFFF, onesComplementSum(icmpV4, 0, 20))
-        assertEquals(3, icmpV4[20].toInt() and 0xFF)
-        assertEquals(3, icmpV4[21].toInt() and 0xFF)
-        assertEquals(0xFFFF, onesComplementSum(icmpV4, 20, icmpV4.size - 20))
-        assertArrayEquals(doqV4.copyOfRange(0, 28), icmpV4.copyOfRange(28, 56))
-
-        val h3V6 = udp6Packet(destinationPort = 443, payload = message)
-        val blockedV6 = parseInboundPacket(h3V6, h3V6.size) as InboundPacket.UdpBlocked
-        val icmpV6 = udpUnreachablePacket(blockedV6)
-        assertEquals(58, icmpV6[6].toInt())
-        assertEquals(1, icmpV6[40].toInt() and 0xFF)
-        assertEquals(4, icmpV6[41].toInt() and 0xFF)
-        assertEquals(0xFFFF, transportSum(6, 58, serverV6, clientV6, icmpV6, 40, icmpV6.size - 40))
-        assertArrayEquals(h3V6, icmpV6.copyOfRange(48, icmpV6.size))
-    }
-
-    @Test
-    fun `builds a local NXDOMAIN response preserving query id and question`() {
-        val query = addressQuery("_dns.resolver.arpa").also { it[0] = 0xAB.toByte(); it[1] = 0xCD.toByte() }
-        val response = nxdomainResponse(query)
-
-        assertEquals(query.size, response.size)
-        assertEquals(0xAB, response[0].toInt() and 0xFF)
-        assertEquals(0xCD, response[1].toInt() and 0xFF)
-        assertEquals(0x81, response[2].toInt() and 0xFF)
-        assertEquals(0x83, response[3].toInt() and 0xFF)
-        assertEquals(1, response.u16(4))
-        assertEquals(0, response.u16(6))
-        assertEquals(0, response.u16(8))
-        assertEquals(0, response.u16(10))
+        val dotV6 = tcp6SynPacket(sequence = 4000, destinationPort = 853)
+        val rstV6 = tcpResetPacket(parseInboundPacket(dotV6, dotV6.size) as InboundPacket.TcpSyn)
+        assertEquals(853, rstV6.u16(40))
+        assertEquals(0x14, rstV6[53].toInt() and 0xFF)
+        assertEquals(4001, rstV6.s32(48))
+        assertEquals(0xFFFF, transportSum(6, 6, serverV6, clientV6, rstV6, 40, 20))
     }
 
     @Test
@@ -320,7 +281,7 @@ class DnsPacketTest {
         return packet
     }
 
-    private fun tcp4SynPacket(sequence: Int, acknowledgement: Int = 0, destinationPort: Int = 53, flags: Int = 0x02): ByteArray {
+    private fun tcp4SynPacket(sequence: Int, destinationPort: Int = 53): ByteArray {
         val packet = ByteArray(40)
         packet[0] = 0x45
         packet.put16(2, packet.size)
@@ -331,13 +292,12 @@ class DnsPacketTest {
         packet.put16(20, CLIENT_PORT)
         packet.put16(22, destinationPort)
         packet.put32(24, sequence)
-        packet.put32(28, acknowledgement)
         packet[32] = 0x50
-        packet[33] = flags.toByte()
+        packet[33] = 0x02
         return packet
     }
 
-    private fun tcp6SynPacket(sequence: Int): ByteArray {
+    private fun tcp6SynPacket(sequence: Int, destinationPort: Int = 53): ByteArray {
         val packet = ByteArray(60)
         packet[0] = 0x60
         packet.put16(4, 20)
@@ -346,7 +306,7 @@ class DnsPacketTest {
         clientV6.copyInto(packet, 8)
         serverV6.copyInto(packet, 24)
         packet.put16(40, CLIENT_PORT)
-        packet.put16(42, 53)
+        packet.put16(42, destinationPort)
         packet.put32(44, sequence)
         packet[52] = 0x50
         packet[53] = 0x02

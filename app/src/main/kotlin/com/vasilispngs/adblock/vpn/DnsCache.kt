@@ -3,10 +3,6 @@ package com.vasilispngs.adblock.vpn
 private const val MAX_CACHE_ENTRIES = 2048
 private const val MIN_TTL_SECONDS = 1L
 private const val MAX_TTL_SECONDS = 3_600L
-private const val STALE_GRACE_SECONDS = 86_400L
-private const val STALE_TTL_SECONDS = 5L
-private const val REFRESH_COOLDOWN_SECONDS = 5L
-private const val BARE_NXDOMAIN_TTL_SECONDS = 60L
 private const val NANOS_PER_SECOND = 1_000_000_000L
 private const val OPT_TYPE = 41
 private const val SOA_TYPE = 6
@@ -17,8 +13,6 @@ private const val POINTER_MASK = 0xC0
 
 internal class DnsCache(
     private val maxEntries: Int = MAX_CACHE_ENTRIES,
-    private val staleGraceSeconds: Long = STALE_GRACE_SECONDS,
-    private val refreshCooldownSeconds: Long = REFRESH_COOLDOWN_SECONDS,
     private val clockNanos: () -> Long = System::nanoTime
 ) {
     internal data class Key(
@@ -31,66 +25,38 @@ internal class DnsCache(
         val dnssecOk: Boolean
     )
 
-    internal class Lookup(
-        val response: ByteArray,
-        val stale: Boolean,
-        val refresh: Boolean
-    )
-
     private class Entry(
         val response: ByteArray,
         val ttlOffsets: IntArray,
         val storedAtNanos: Long,
-        val expiresAtNanos: Long,
-        val staleUntilNanos: Long,
-        var lastRefreshNanos: Long = Long.MIN_VALUE
+        val expiresAtNanos: Long
     )
-
-    private val staleGraceNanos = staleGraceSeconds * NANOS_PER_SECOND
-    private val refreshCooldownNanos = refreshCooldownSeconds * NANOS_PER_SECOND
 
     private val entries = object : LinkedHashMap<Key, Entry>(maxEntries, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, Entry>): Boolean = size > maxEntries
     }
 
-    fun get(query: ByteArray): ByteArray? = lookup(query)?.takeUnless(Lookup::stale)?.response
-
-    fun lookup(query: ByteArray, key: Key? = queryKey(query)): Lookup? {
+    fun get(query: ByteArray, key: Key? = queryKey(query)): ByteArray? {
         if (key == null) return null
         val now = clockNanos()
-        var stale = false
-        var refresh = false
         val entry = synchronized(entries) {
             val found = entries[key] ?: return null
-            if (now >= found.staleUntilNanos) {
+            if (now >= found.expiresAtNanos) {
                 entries.remove(key)
                 return null
             }
-            if (now >= found.expiresAtNanos) {
-                stale = true
-                if (found.lastRefreshNanos == Long.MIN_VALUE || now - found.lastRefreshNanos >= refreshCooldownNanos) {
-                    found.lastRefreshNanos = now
-                    refresh = true
-                }
-            }
             found
         }
+        val elapsed = ((now - entry.storedAtNanos).coerceAtLeast(0L) / NANOS_PER_SECOND)
         val copy = entry.response.copyOf()
         copy[0] = query[0]
         copy[1] = query[1]
-        if (stale) {
-            for (offset in entry.ttlOffsets) {
-                copy.put32(offset, STALE_TTL_SECONDS)
-            }
-        } else {
-            val elapsed = ((now - entry.storedAtNanos).coerceAtLeast(0L) / NANOS_PER_SECOND)
-            for (offset in entry.ttlOffsets) {
-                val original = copy.u32(offset)
-                val remaining = (original - elapsed).coerceAtLeast(MIN_TTL_SECONDS)
-                copy.put32(offset, remaining)
-            }
+        for (offset in entry.ttlOffsets) {
+            val original = copy.u32(offset)
+            val remaining = (original - elapsed).coerceAtLeast(MIN_TTL_SECONDS)
+            copy.put32(offset, remaining)
         }
-        return Lookup(copy, stale, refresh)
+        return copy
     }
 
     fun put(query: ByteArray, response: ByteArray, key: Key? = queryKey(query)) {
@@ -98,13 +64,11 @@ internal class DnsCache(
         val parsed = inspectResponse(response) ?: return
         val now = clockNanos()
         val ttlSeconds = parsed.ttlSeconds.coerceIn(MIN_TTL_SECONDS, MAX_TTL_SECONDS)
-        val expiresAt = now + ttlSeconds * NANOS_PER_SECOND
         val entry = Entry(
             response = response.copyOf(),
             ttlOffsets = parsed.ttlOffsets,
             storedAtNanos = now,
-            expiresAtNanos = expiresAt,
-            staleUntilNanos = expiresAt + staleGraceNanos
+            expiresAtNanos = now + ttlSeconds * NANOS_PER_SECOND
         )
         synchronized(entries) {
             entries[key] = entry
@@ -200,10 +164,7 @@ internal class DnsCache(
             }
             cursor = rdataStart + rdLength
         }
-        if (offsets.isEmpty()) {
-            return if (rcode == RCODE_NXDOMAIN) ParsedResponse(BARE_NXDOMAIN_TTL_SECONDS, IntArray(0)) else null
-        }
-        if (minTtl == 0L || minTtl == Long.MAX_VALUE) return null
+        if (offsets.isEmpty() || minTtl == 0L || minTtl == Long.MAX_VALUE) return null
         return ParsedResponse(minTtl, offsets.toIntArray())
     }
 

@@ -16,8 +16,7 @@ enum class TunnelState { Off, Connecting, On, AlwaysOn, Lockdown }
 
 data class BackgroundProtection(
     val batteryOptimized: Boolean = false,
-    val backgroundRestricted: Boolean = false,
-    val unusedRestrictions: Boolean = false
+    val backgroundRestricted: Boolean = false
 )
 
 class DnsTunnel(private val context: Context) {
@@ -34,7 +33,6 @@ class DnsTunnel(private val context: Context) {
     val vpnSettings = hasActivity(Intent(Settings.ACTION_VPN_SETTINGS))
     private val batterySettings = hasBatterySettings()
     private val appDetailsSettings = hasActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri))
-    private val autoRevokeSettings = hasActivity(Intent(Intent.ACTION_AUTO_REVOKE_PERMISSIONS, packageUri))
 
     private val _background = MutableStateFlow(readBackground())
     val background: StateFlow<BackgroundProtection> = _background.asStateFlow()
@@ -88,8 +86,7 @@ class DnsTunnel(private val context: Context) {
         val activity = context.getSystemService(ActivityManager::class.java)
         return BackgroundProtection(
             batteryOptimized = batterySettings && power?.isIgnoringBatteryOptimizations(context.packageName) == false,
-            backgroundRestricted = appDetailsSettings && activity?.isBackgroundRestricted == true,
-            unusedRestrictions = autoRevokeSettings && !context.packageManager.isAutoRevokeWhitelisted()
+            backgroundRestricted = appDetailsSettings && activity?.isBackgroundRestricted == true
         )
     }
 
