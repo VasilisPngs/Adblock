@@ -47,7 +47,7 @@ class DnsVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, getString(R.string.dns_over_https), NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(CHANNEL_ID, getString(R.string.protection), NotificationManager.IMPORTANCE_LOW)
         )
     }
 
@@ -310,7 +310,7 @@ class DnsVpnService : VpnService() {
     private fun notification(url: String?): Notification =
         Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_shield)
-            .setContentTitle(getString(R.string.dns_over_https_on))
+            .setContentTitle(getString(R.string.protection_on))
             .serverStatus(url?.toUri()?.host, container.tunnel.serverFailure.value, resources)
             .setContentIntent(openApp())
             .setOngoing(true)
