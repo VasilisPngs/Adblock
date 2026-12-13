@@ -41,6 +41,47 @@ class DnsPacketTest {
     }
 
     @Test
+    fun `reads an IPv6 UDP DNS query after extension headers`() {
+        val hopByHop = byteArrayOf(60, 0, 0, 0, 0, 0, 0, 0)
+        val destinationOptions = ByteArray(16).apply {
+            this[0] = 17
+            this[1] = 1
+        }
+        val packet = udp6Packet(destinationPort = 53, payload = message, firstHeader = 0, extensions = hopByHop + destinationOptions)
+
+        val query = parseDnsQuery(packet, packet.size)!!
+
+        assertEquals(6, query.version)
+        assertArrayEquals(clientV6, query.source)
+        assertArrayEquals(serverV6, query.destination)
+        assertEquals(CLIENT_PORT, query.sourcePort)
+        assertArrayEquals(message, query.message)
+    }
+
+    @Test
+    fun `ignores IPv6 fragments and malformed extension headers`() {
+        val fragment = byteArrayOf(17, 0, 0, 1, 0, 0, 0, 1)
+        val fragmented = udp6Packet(destinationPort = 53, payload = message, firstHeader = 44, extensions = fragment)
+        val truncated = ByteArray(42).apply {
+            this[0] = 0x60
+            put16(4, 2)
+            this[6] = 0
+            this[40] = 17
+            this[41] = 0
+        }
+        val tooMany = ByteArray(8 * 9).apply {
+            for (i in 0 until 9) {
+                this[i * 8] = if (i == 8) 17 else 0
+            }
+        }
+        val deep = udp6Packet(destinationPort = 53, payload = message, firstHeader = 0, extensions = tooMany)
+
+        assertNull(parseDnsQuery(fragmented, fragmented.size))
+        assertNull(parseDnsQuery(truncated, truncated.size))
+        assertNull(parseDnsQuery(deep, deep.size))
+    }
+
+    @Test
     fun `reads only the bytes that were read from the interface`() {
         val packet = udpPacket(destinationPort = 53, payload = message) + ByteArray(64)
 
@@ -201,18 +242,25 @@ class DnsPacketTest {
         return packet
     }
 
-    private fun udp6Packet(destinationPort: Int, payload: ByteArray): ByteArray {
-        val packet = ByteArray(48 + payload.size)
+    private fun udp6Packet(
+        destinationPort: Int,
+        payload: ByteArray,
+        firstHeader: Int = 17,
+        extensions: ByteArray = ByteArray(0)
+    ): ByteArray {
+        val udpOffset = 40 + extensions.size
+        val packet = ByteArray(udpOffset + 8 + payload.size)
         packet[0] = 0x60
-        packet.put16(4, 8 + payload.size)
-        packet[6] = 17
+        packet.put16(4, extensions.size + 8 + payload.size)
+        packet[6] = firstHeader.toByte()
         packet[7] = 64
         clientV6.copyInto(packet, 8)
         serverV6.copyInto(packet, 24)
-        packet.put16(40, CLIENT_PORT)
-        packet.put16(42, destinationPort)
-        packet.put16(44, 8 + payload.size)
-        payload.copyInto(packet, 48)
+        extensions.copyInto(packet, 40)
+        packet.put16(udpOffset, CLIENT_PORT)
+        packet.put16(udpOffset + 2, destinationPort)
+        packet.put16(udpOffset + 4, 8 + payload.size)
+        payload.copyInto(packet, udpOffset + 8)
         return packet
     }
 

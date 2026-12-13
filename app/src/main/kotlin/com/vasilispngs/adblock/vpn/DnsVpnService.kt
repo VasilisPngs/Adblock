@@ -42,6 +42,13 @@ class DnsVpnService : VpnService() {
     @Volatile
     private var server = ""
 
+    override fun onCreate() {
+        super.onCreate()
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, getString(R.string.dns_over_https), NotificationManager.IMPORTANCE_LOW)
+        )
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             stop()
@@ -224,17 +231,14 @@ class DnsVpnService : VpnService() {
         container.tunnel.update(TunnelState.Off)
     }
 
-    private fun notification(url: String?): Notification {
-        val channel = NotificationChannel(CHANNEL_ID, getString(R.string.dns_over_https), NotificationManager.IMPORTANCE_LOW)
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-        return Notification.Builder(this, CHANNEL_ID)
+    private fun notification(url: String?): Notification =
+        Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_shield)
             .setContentTitle(getString(R.string.dns_over_https_on))
             .serverStatus(url?.toUri()?.host, container.tunnel.serverFailure.value, resources)
             .setContentIntent(openApp())
             .setOngoing(true)
             .build()
-    }
 
     private fun openApp(): PendingIntent =
         PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
