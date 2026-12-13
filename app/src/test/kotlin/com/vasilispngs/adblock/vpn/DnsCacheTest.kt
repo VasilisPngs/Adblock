@@ -1,13 +1,20 @@
 package com.vasilispngs.adblock.vpn
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DnsCacheTest {
     private var nowSeconds = 0L
-    private val cache = DnsCache(maxEntries = 2, clockNanos = { nowSeconds * 1_000_000_000L })
+    private val cache = DnsCache(
+        maxEntries = 2,
+        staleGraceSeconds = 300,
+        refreshCooldownSeconds = 5,
+        clockNanos = { nowSeconds * 1_000_000_000L }
+    )
 
     @Test
     fun `rewrites transaction id and decrements TTL until expiry`() {
@@ -26,6 +33,50 @@ class DnsCacheTest {
 
         nowSeconds = 60
         assertNull(cache.get(query2))
+    }
+
+    @Test
+    fun `serves stale answers with short TTL and throttled background refresh until grace ends`() {
+        val query = addressQuery("stale.example").also { it[0] = 0x01; it[1] = 0x02 }
+        cache.put(query, aRecordResponse(query, ttl = 60))
+
+        nowSeconds = 60
+        val stale1 = cache.lookup(query.copyOf().also { it[0] = 0x0A; it[1] = 0x0B })!!
+        assertTrue(stale1.stale)
+        assertTrue(stale1.refresh)
+        assertEquals(0x0A, stale1.response[0].toInt() and 0xFF)
+        assertEquals(0x0B, stale1.response[1].toInt() and 0xFF)
+        assertEquals(5L, u32(stale1.response, query.size + 6))
+
+        nowSeconds = 62
+        val stale2 = cache.lookup(query)!!
+        assertTrue(stale2.stale)
+        assertFalse(stale2.refresh)
+
+        nowSeconds = 65
+        val stale3 = cache.lookup(query)!!
+        assertTrue(stale3.stale)
+        assertTrue(stale3.refresh)
+
+        nowSeconds = 360
+        assertNull(cache.lookup(query))
+    }
+
+    @Test
+    fun `caches bare NXDOMAIN answers without SOA records`() {
+        val query = addressQuery("blocked.example").also { it[0] = 0x55; it[1] = 0x66 }
+        val nxdomain = nxdomainResponse(query)
+        cache.put(query, nxdomain)
+
+        nowSeconds = 30
+        val hit = cache.get(query.copyOf().also { it[0] = 0x77; it[1] = 0x88.toByte() })
+        assertNotNull(hit)
+        assertEquals(0x77, hit!![0].toInt() and 0xFF)
+        assertEquals(0x88, hit[1].toInt() and 0xFF)
+        assertEquals(3, hit[3].toInt() and 0x0F)
+
+        nowSeconds = 60
+        assertNull(cache.get(query))
     }
 
     @Test

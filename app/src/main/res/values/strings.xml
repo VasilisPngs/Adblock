@@ -42,4 +42,10 @@
     <string name="lockdown_on_description">Apps lose internet, because Adblock sends only DNS through its VPN. Turn it off in Android\'s VPN settings.</string>
     <string name="private_dns_on">Private DNS is set to %1$s</string>
     <string name="private_dns_on_description">Android sends DNS there instead of this server. Set Private DNS to Off or Automatic.</string>
+    <string name="battery_optimization_on">Battery optimization is on</string>
+    <string name="battery_optimization_description">Allow unrestricted battery usage so Android doesn\'t pause Adblock in the background.</string>
+    <string name="background_restricted">Background usage is restricted</string>
+    <string name="background_restricted_description">Android can stop Adblock in the background. Set App battery usage to Unrestricted in App info.</string>
+    <string name="unused_app_restrictions">Pause app activity if unused</string>
+    <string name="unused_app_restrictions_description">Turn it off in App info so Android doesn\'t hibernate Adblock when you don\'t open it.</string>
 </resources>

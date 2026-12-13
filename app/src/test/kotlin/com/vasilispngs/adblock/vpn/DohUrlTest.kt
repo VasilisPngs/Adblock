@@ -46,4 +46,13 @@ class DohUrlTest {
         assertEquals("https://dns.example/dns-query?dns=AAABAPv_", dohRequest("https://dns.example/dns-query", message))
         assertEquals("https://dns.example/q?id=1&dns=AAABAPv_", dohRequest("https://dns.example/q?id=1", message))
     }
+
+    @Test
+    fun `zeroes the DNS transaction id in DoH GET requests without mutating the input`() {
+        val message = byteArrayOf(0x12, 0x34, 1, 0, -5, -1)
+
+        assertEquals("https://dns.example/dns-query?dns=AAABAPv_", dohRequest("https://dns.example/dns-query", message))
+        assertEquals(0x12.toByte(), message[0])
+        assertEquals(0x34.toByte(), message[1])
+    }
 }

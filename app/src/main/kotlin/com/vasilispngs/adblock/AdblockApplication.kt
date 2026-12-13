@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.http.ConnectionMigrationOptions
+import android.net.http.DnsOptions
 import android.net.http.HttpEngine
 import android.net.http.QuicOptions
 import androidx.compose.material3.ComposeMaterial3Flags
@@ -17,6 +18,7 @@ import com.vasilispngs.adblock.vpn.DohClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import java.time.Duration
 
 class AdblockApplication : Application() {
     val container by lazy { AppContainer(this) }
@@ -33,7 +35,28 @@ class AppContainer(context: Context) {
     private val http = HttpEngine.Builder(context)
         .setStoragePath(context.cacheDir.resolve(HTTP_STORAGE).apply { mkdirs() }.path)
         .setEnableHttpCache(HttpEngine.Builder.HTTP_CACHE_DISK_NO_HTTP, HTTP_CACHE_BYTES)
-        .setQuicOptions(QuicOptions.Builder().setInMemoryServerConfigsCacheSize(QUIC_SERVER_CONFIGS).build())
+        .setQuicOptions(
+            QuicOptions.Builder()
+                .setInMemoryServerConfigsCacheSize(QUIC_SERVER_CONFIGS)
+                .setIdleConnectionTimeout(Duration.ofSeconds(QUIC_IDLE_TIMEOUT_SECONDS))
+                .build()
+        )
+        .setDnsOptions(
+            DnsOptions.Builder()
+                .setUseHttpStackDnsResolver(DnsOptions.DNS_OPTION_ENABLED)
+                .setPersistHostCache(DnsOptions.DNS_OPTION_ENABLED)
+                .setStaleDns(DnsOptions.DNS_OPTION_ENABLED)
+                .setStaleDnsOptions(
+                    DnsOptions.StaleDnsOptions.Builder()
+                        .setFreshLookupTimeout(Duration.ZERO)
+                        .setMaxExpiredDelay(Duration.ofHours(STALE_DNS_HOURS))
+                        .setAllowCrossNetworkUsage(DnsOptions.DNS_OPTION_DISABLED)
+                        .setUseStaleOnNameNotResolved(DnsOptions.DNS_OPTION_ENABLED)
+                        .build()
+                )
+                .setPreestablishConnectionsToStaleDnsResults(DnsOptions.DNS_OPTION_ENABLED)
+                .build()
+        )
         .setConnectionMigrationOptions(
             ConnectionMigrationOptions.Builder()
                 .setDefaultNetworkMigration(ConnectionMigrationOptions.MIGRATION_OPTION_ENABLED)
@@ -56,3 +79,5 @@ val Context.appContainer: AppContainer
 private const val HTTP_STORAGE = "http"
 private const val HTTP_CACHE_BYTES = 1L shl 20
 private const val QUIC_SERVER_CONFIGS = 4
+private const val QUIC_IDLE_TIMEOUT_SECONDS = 120L
+private const val STALE_DNS_HOURS = 24L

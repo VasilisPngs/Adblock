@@ -1,16 +1,27 @@
 package com.vasilispngs.adblock.vpn
 
+import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.ServiceStartNotAllowedException
 import android.content.Context
 import android.content.Intent
+import android.os.PowerManager
 import android.provider.Settings
+import androidx.core.net.toUri
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 enum class TunnelState { Off, Connecting, On, AlwaysOn, Lockdown }
 
+data class BackgroundProtection(
+    val batteryOptimized: Boolean = false,
+    val backgroundRestricted: Boolean = false,
+    val unusedRestrictions: Boolean = false
+)
+
 class DnsTunnel(private val context: Context) {
+    private val packageUri = "package:${context.packageName}".toUri()
     private val _state = MutableStateFlow(TunnelState.Off)
     val state: StateFlow<TunnelState> = _state.asStateFlow()
 
@@ -20,7 +31,17 @@ class DnsTunnel(private val context: Context) {
     @Volatile
     private var online = false
 
-    val vpnSettings = Intent(Settings.ACTION_VPN_SETTINGS).resolveActivity(context.packageManager) != null
+    val vpnSettings = hasActivity(Intent(Settings.ACTION_VPN_SETTINGS))
+    private val batterySettings = hasBatterySettings()
+    private val appDetailsSettings = hasActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri))
+    private val autoRevokeSettings = hasActivity(Intent(Intent.ACTION_AUTO_REVOKE_PERMISSIONS, packageUri))
+
+    private val _background = MutableStateFlow(readBackground())
+    val background: StateFlow<BackgroundProtection> = _background.asStateFlow()
+
+    fun refreshBackground() {
+        _background.value = readBackground()
+    }
 
     fun start() {
         val previous = _state.value
@@ -61,4 +82,21 @@ class DnsTunnel(private val context: Context) {
             is DohResult.Unreachable -> if (online) result else return
         }
     }
+
+    private fun readBackground(): BackgroundProtection {
+        val power = context.getSystemService(PowerManager::class.java)
+        val activity = context.getSystemService(ActivityManager::class.java)
+        return BackgroundProtection(
+            batteryOptimized = batterySettings && power?.isIgnoringBatteryOptimizations(context.packageName) == false,
+            backgroundRestricted = appDetailsSettings && activity?.isBackgroundRestricted == true,
+            unusedRestrictions = autoRevokeSettings && !context.packageManager.isAutoRevokeWhitelisted()
+        )
+    }
+
+    @SuppressLint("BatteryLife")
+    private fun hasBatterySettings(): Boolean =
+        hasActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, packageUri)) ||
+            hasActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+
+    private fun hasActivity(intent: Intent): Boolean = intent.resolveActivity(context.packageManager) != null
 }

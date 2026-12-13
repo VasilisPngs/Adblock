@@ -44,7 +44,25 @@ class AccessibilityTest {
     fun connecting() = check(DnsUiState(url = SERVER, tunnel = TunnelState.Connecting))
 
     @Test
-    fun on() = check(DnsUiState(url = SERVER, tunnel = TunnelState.On, vpnSettings = true, privateDnsServer = PRIVATE_DNS))
+    fun on() = check(
+        DnsUiState(
+            url = SERVER,
+            tunnel = TunnelState.On,
+            vpnSettings = true,
+            batteryOptimized = true,
+            unusedRestrictions = true,
+            privateDnsServer = PRIVATE_DNS
+        )
+    )
+
+    @Test
+    fun backgroundRestricted() = check(
+        DnsUiState(
+            url = SERVER,
+            tunnel = TunnelState.AlwaysOn,
+            backgroundRestricted = true
+        )
+    )
 
     @Test
     fun alwaysOn() = check(DnsUiState(url = SERVER, tunnel = TunnelState.AlwaysOn))

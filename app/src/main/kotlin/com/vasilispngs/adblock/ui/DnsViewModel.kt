@@ -39,6 +39,9 @@ data class DnsUiState(
     val privateDnsServer: String? = null,
     val serverFailure: DohResult? = null,
     val vpnSettings: Boolean = false,
+    val batteryOptimized: Boolean = false,
+    val backgroundRestricted: Boolean = false,
+    val unusedRestrictions: Boolean = false,
     val loaded: Boolean = false,
     val readyToConnect: Boolean = false,
     val checkingUrl: Boolean = false,
@@ -68,13 +71,19 @@ class DnsViewModel(
     private var urlCheckId = 0L
 
     val uiState: StateFlow<DnsUiState> =
-        combine(preferences.url, tunnel.state, privateDnsServer, request, tunnel.serverFailure) { url, state, privateDns, request, serverFailure ->
+        combine(
+            combine(preferences.url, tunnel.state, privateDnsServer, ::Triple),
+            combine(request, tunnel.serverFailure, tunnel.background, ::Triple)
+        ) { (url, state, privateDns), (request, serverFailure, background) ->
             DnsUiState(
                 url = url,
                 tunnel = if (request.starting && state == TunnelState.Off) TunnelState.Connecting else state,
                 privateDnsServer = privateDns,
                 serverFailure = serverFailure.takeIf { state in Running },
                 vpnSettings = tunnel.vpnSettings,
+                batteryOptimized = background.batteryOptimized,
+                backgroundRestricted = background.backgroundRestricted,
+                unusedRestrictions = background.unusedRestrictions,
                 loaded = true,
                 readyToConnect = request.readyToConnect,
                 checkingUrl = request.checkingUrl,
@@ -157,6 +166,7 @@ class DnsViewModel(
     }
 
     fun refresh() {
+        tunnel.refreshBackground()
         if (tunnel.state.value in Running) tunnel.start()
     }
 
