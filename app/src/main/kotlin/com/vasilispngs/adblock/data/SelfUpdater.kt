@@ -28,6 +28,8 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URISyntaxException
 import java.net.URL
 import java.net.URLConnection
 import java.security.MessageDigest
@@ -103,7 +105,7 @@ class SelfUpdater(
             }
         }
         val headers = etag?.let { GITHUB_HEADERS + (IF_NONE_MATCH to it) } ?: GITHUB_HEADERS
-        val connection = open(URL(RELEASE_URL)) as HttpURLConnection
+        val connection = open(URI(RELEASE_URL).toURL()) as HttpURLConnection
         connection.connectTimeout = TIMEOUT_MILLIS
         connection.readTimeout = TIMEOUT_MILLIS
         headers.forEach(connection::setRequestProperty)
@@ -118,7 +120,9 @@ class SelfUpdater(
                     val assets = JSONObject(body).getJSONArray("assets")
                     val asset = (0 until assets.length()).map(assets::getJSONObject).firstOrNull { it.getString("name") == APK_NAME }
                         ?: throw IOException("No $APK_NAME in the release")
-                    val newer = Release(asset.getString("browser_download_url"), asset.getString("digest"))
+                    val digest = if (asset.isNull("digest")) "" else asset.getString("digest")
+                    if (!digest.startsWith("sha256:")) throw IOException("Missing digest for $APK_NAME")
+                    val newer = Release(asset.getString("browser_download_url"), digest)
                         .takeIf { it.digest != installed }
                     connection.getHeaderField(ETAG)?.let { etag = it }
                     nextCheckAt = nextCheckUntil(connection)
@@ -265,7 +269,14 @@ class SelfUpdater(
             ?: 0L
 
     private fun <T> fetch(url: String, read: (InputStream) -> T): T {
-        val connection = open(URL(url)) as HttpURLConnection
+        val target = try {
+            URI(url).toURL()
+        } catch (exception: IllegalArgumentException) {
+            throw IOException(exception)
+        } catch (exception: URISyntaxException) {
+            throw IOException(exception)
+        }
+        val connection = open(target) as HttpURLConnection
         connection.connectTimeout = TIMEOUT_MILLIS
         connection.readTimeout = TIMEOUT_MILLIS
         try {

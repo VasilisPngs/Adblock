@@ -7,7 +7,8 @@ internal fun dohUrl(text: String): String? {
     val url = text.trim()
     val uri = runCatching { URI(url) }.getOrNull() ?: return null
     val host = uri.host ?: return null
-    return url.takeIf { uri.scheme == "https" && validDohHost(host) && uri.rawFragment == null }
+    val validPort = uri.port == -1 || uri.port in 1..65535
+    return url.takeIf { uri.scheme == "https" && validDohHost(host) && validPort && uri.rawUserInfo == null && uri.rawFragment == null }
 }
 
 private fun validDohHost(host: String): Boolean {

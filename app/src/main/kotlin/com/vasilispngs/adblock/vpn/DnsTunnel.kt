@@ -33,7 +33,11 @@ class DnsTunnel(private val context: Context) {
     }
 
     fun stop() {
-        context.startService(Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_STOP))
+        try {
+            context.startService(Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_STOP))
+        } catch (_: IllegalStateException) {
+            update(TunnelState.Off)
+        }
     }
 
     internal fun update(state: TunnelState) {

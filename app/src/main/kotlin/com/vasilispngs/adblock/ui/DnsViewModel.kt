@@ -65,6 +65,7 @@ class DnsViewModel(
     private val request = MutableStateFlow(Request())
     private var probe: Job? = null
     private var urlCheck: Job? = null
+    private var urlCheckId = 0L
 
     val uiState: StateFlow<DnsUiState> =
         combine(preferences.url, tunnel.state, privateDnsServer, request, tunnel.serverFailure) { url, state, privateDns, request, serverFailure ->
@@ -105,6 +106,7 @@ class DnsViewModel(
 
     fun setUrl(value: String) {
         val normalized = dohUrl(value) ?: return
+        val id = ++urlCheckId
         urlCheck?.cancel()
         urlCheck = viewModelScope.launch {
             if (tunnel.state.value !in Running) return@launch preferences.setUrl(normalized)
@@ -117,7 +119,7 @@ class DnsViewModel(
                     request.update { it.copy(failure = result) }
                 }
             } finally {
-                request.update { it.copy(checkingUrl = false) }
+                if (urlCheckId == id) request.update { it.copy(checkingUrl = false) }
             }
         }
     }
