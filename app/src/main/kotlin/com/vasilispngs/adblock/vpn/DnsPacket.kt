@@ -4,6 +4,10 @@ private const val IPV4 = 4
 private const val IPV6 = 6
 private const val TCP = 6
 private const val UDP = 17
+private const val IPV6_HOP_BY_HOP = 0
+private const val IPV6_ROUTING = 43
+private const val IPV6_DESTINATION_OPTIONS = 60
+private const val IPV6_MAX_EXTENSION_HEADERS = 8
 private const val DNS_PORT = 53
 private const val IPV4_HEADER = 20
 private const val IPV6_HEADER = 40
@@ -69,11 +73,22 @@ private fun parseIpv4(packet: ByteArray, length: Int): InboundPacket? {
 private fun parseIpv6(packet: ByteArray, length: Int): InboundPacket? {
     if (length < IPV6_HEADER) return null
     val payloadLength = packet.u16(4)
-    if (IPV6_HEADER + payloadLength > length) return null
-    val protocol = packet[6].toInt() and 0xFF
+    val end = IPV6_HEADER + payloadLength
+    if (end > length) return null
+    var protocol = packet[6].toInt() and 0xFF
+    var offset = IPV6_HEADER
+    var extensions = 0
+    while (protocol == IPV6_HOP_BY_HOP || protocol == IPV6_ROUTING || protocol == IPV6_DESTINATION_OPTIONS) {
+        if (extensions++ >= IPV6_MAX_EXTENSION_HEADERS || offset + 2 > end) return null
+        val next = packet[offset].toInt() and 0xFF
+        val extLength = ((packet[offset + 1].toInt() and 0xFF) + 1) * 8
+        if (offset + extLength > end) return null
+        protocol = next
+        offset += extLength
+    }
     val source = packet.copyOfRange(8, 24)
     val destination = packet.copyOfRange(24, 40)
-    return parseTransport(IPV6, protocol, source, destination, packet, IPV6_HEADER, payloadLength)
+    return parseTransport(IPV6, protocol, source, destination, packet, offset, end - offset)
 }
 
 private fun parseTransport(
