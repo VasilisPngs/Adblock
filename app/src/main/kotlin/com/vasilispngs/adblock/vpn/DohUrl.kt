@@ -17,5 +17,14 @@ private fun validDohHost(host: String): Boolean {
     return labels.all { it.size in 1..MAX_DNS_LABEL } && labels.sumOf { it.size + 1 } + 1 <= MAX_DNS_NAME
 }
 
-internal fun dohRequest(url: String, message: ByteArray): String =
-    url + (if ('?' in url) '&' else '?') + "dns=" + Base64.getUrlEncoder().withoutPadding().encodeToString(message)
+internal fun dohRequest(url: String, message: ByteArray): String {
+    val wire = if (message.size >= 2 && (message[0] != 0.toByte() || message[1] != 0.toByte())) {
+        message.copyOf().apply {
+            this[0] = 0
+            this[1] = 0
+        }
+    } else {
+        message
+    }
+    return url + (if ('?' in url) '&' else '?') + "dns=" + Base64.getUrlEncoder().withoutPadding().encodeToString(wire)
+}

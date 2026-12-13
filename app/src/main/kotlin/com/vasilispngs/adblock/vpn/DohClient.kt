@@ -2,6 +2,7 @@ package com.vasilispngs.adblock.vpn
 
 import android.net.http.HttpEngine
 import android.net.http.HttpException
+import android.net.http.NetworkException
 import android.net.http.UrlRequest
 import android.net.http.UrlResponseInfo
 import com.vasilispngs.adblock.data.ErrorCode
@@ -11,19 +12,20 @@ import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 
 private const val DNS_MESSAGE = "application/dns-message"
 private const val HTTP_OK = 200
 private const val READ_SIZE = 4096
+private const val MAX_POOLED_BUFFERS = 16
 private const val QR = 0x80
-private const val REQUEST_TIMEOUT_MILLIS = 10_000L
-private const val MAX_IN_FLIGHT = 64
+private const val REQUEST_TIMEOUT_MILLIS = 4_000L
+private const val MAX_IN_FLIGHT = 128
 private const val ERROR_TIMED_OUT = "ERROR_TIMED_OUT"
 private const val ERROR_OVERLOADED = "ERROR_OVERLOADED"
 
@@ -54,8 +56,10 @@ class DohClient(
     private val maxInFlight: Int = MAX_IN_FLIGHT
 ) {
     private val executor = Executors.newSingleThreadScheduledExecutor()
-    private val active = Collections.newSetFromMap(ConcurrentHashMap<ActiveRequest, Boolean>())
+    private val active = Collections.newSetFromMap(ConcurrentHashMap<Call, Boolean>())
     private val inFlight = AtomicInteger(0)
+    private val bufferPool = ConcurrentLinkedQueue<ByteBuffer>()
+    private val pooledBuffers = AtomicInteger(0)
 
     fun resolve(url: String, query: ByteArray, onResult: (DohResult) -> Unit) {
         if (inFlight.incrementAndGet() > maxInFlight) {
@@ -63,86 +67,173 @@ class DohClient(
             onResult(DohResult.Unreachable(ErrorCode.Named(ERROR_OVERLOADED)))
             return
         }
-        var tracked: ActiveRequest? = null
-        val exchange = Exchange(query, onResult) {
-            tracked?.let(active::remove)
+        val call = Call(url, query, onResult) { tracked ->
+            active.remove(tracked)
             inFlight.decrementAndGet()
         }
-        val request = try {
-            buildRequest(url, query, exchange)
+        active.add(call)
+        try {
+            call.start()
         } catch (exception: Throwable) {
-            inFlight.decrementAndGet()
+            call.abort()
             throw exception
         }
-        val entry = ActiveRequest(request, exchange)
-        tracked = entry
-        active.add(entry)
-        scheduleTimeout(request, exchange)
-        request.start()
     }
 
     suspend fun resolve(url: String, query: ByteArray): DohResult = suspendCancellableCoroutine { continuation ->
-        val exchange = Exchange(query, { if (continuation.isActive) continuation.resume(it) }) {}
-        val request = buildRequest(url, query, exchange)
-        continuation.invokeOnCancellation { exchange.abort(request) }
-        scheduleTimeout(request, exchange)
-        request.start()
+        val call = Call(url, query, { if (continuation.isActive) continuation.resume(it) }) {}
+        continuation.invokeOnCancellation { call.abort() }
+        call.start()
     }
 
     fun cancelAll() {
         val snapshot = active.toList()
-        snapshot.forEach { it.exchange.abort(it.request) }
+        snapshot.forEach(Call::abort)
     }
 
-    private fun buildRequest(url: String, query: ByteArray, exchange: Exchange): UrlRequest =
-        engine.newUrlRequestBuilder(dohRequest(url, query), executor, exchange)
+    private fun buildRequest(requestUrl: String, callback: UrlRequest.Callback): UrlRequest =
+        engine.newUrlRequestBuilder(requestUrl, executor, callback)
             .addHeader("Accept", DNS_MESSAGE)
+            .setPriority(UrlRequest.REQUEST_PRIORITY_HIGHEST)
             .build()
 
-    private fun scheduleTimeout(request: UrlRequest, exchange: Exchange) {
-        exchange.timeout = executor.schedule(
-            { exchange.expire(request) },
-            timeoutMillis,
-            TimeUnit.MILLISECONDS
-        )
+    private fun acquireBuffer(): ByteBuffer {
+        val reused = bufferPool.poll()
+        if (reused != null) {
+            pooledBuffers.decrementAndGet()
+            reused.clear()
+            return reused
+        }
+        return ByteBuffer.allocateDirect(READ_SIZE)
     }
 
-    private class ActiveRequest(val request: UrlRequest, val exchange: Exchange)
+    private fun releaseBuffer(buffer: ByteBuffer) {
+        if (pooledBuffers.incrementAndGet() <= MAX_POOLED_BUFFERS) {
+            buffer.clear()
+            bufferPool.offer(buffer)
+        } else {
+            pooledBuffers.decrementAndGet()
+        }
+    }
 
-    private class Exchange(
+    private inner class Call(
+        url: String,
         private val query: ByteArray,
         private val onResult: (DohResult) -> Unit,
-        private val onRelease: () -> Unit
-    ) : UrlRequest.Callback {
-        private var first: ByteArray? = null
-        private var body: ByteArrayOutputStream? = null
-        private val buffer = ByteBuffer.allocateDirect(READ_SIZE)
-        private val done = AtomicBoolean()
-        private var result: DohResult = DohResult.Failed
+        private val onRelease: (Call) -> Unit
+    ) {
+        private val wire = zeroId(query)
+        private val requestUrl = dohRequest(url, wire)
+        private val lock = Any()
+        private var currentRequest: UrlRequest? = null
+        private var timeout: ScheduledFuture<*>? = null
+        private var retried = false
+        private var finished = false
 
-        @Volatile
-        var timeout: ScheduledFuture<*>? = null
-
-        fun expire(request: UrlRequest) {
-            val timedOut = DohResult.Unreachable(ErrorCode.Named(ERROR_TIMED_OUT))
-            result = timedOut
-            request.cancel()
-            finish(timedOut)
+        fun start() {
+            val attempt = Attempt(this)
+            val request = buildRequest(requestUrl, attempt)
+            synchronized(lock) {
+                if (finished) return
+                currentRequest = request
+                timeout = executor.schedule({ expire(request) }, timeoutMillis, TimeUnit.MILLISECONDS)
+            }
+            request.start()
         }
 
-        fun abort(request: UrlRequest) {
-            timeout?.cancel(false)
-            if (done.compareAndSet(false, true)) {
-                onRelease()
-                request.cancel()
+        fun abort() {
+            val toCancel = synchronized(lock) {
+                if (finished) return
+                finished = true
+                timeout?.cancel(false)
+                timeout = null
+                val request = currentRequest
+                currentRequest = null
+                request
+            }
+            onRelease(this)
+            toCancel?.cancel()
+        }
+
+        fun complete(request: UrlRequest, outcome: DohResult) {
+            synchronized(lock) {
+                if (finished || currentRequest !== request) return
+                finished = true
+                timeout?.cancel(false)
+                timeout = null
+                currentRequest = null
+            }
+            onRelease(this)
+            onResult(outcome)
+        }
+
+        fun fail(request: UrlRequest, error: HttpException) {
+            val retry = synchronized(lock) {
+                if (finished || currentRequest !== request) return
+                if (!retried && error is NetworkException && error.isImmediatelyRetryable) {
+                    retried = true
+                    timeout?.cancel(false)
+                    timeout = null
+                    currentRequest = null
+                    true
+                } else {
+                    finished = true
+                    timeout?.cancel(false)
+                    timeout = null
+                    currentRequest = null
+                    false
+                }
+            }
+            if (retry) {
+                try {
+                    start()
+                } catch (throwable: Throwable) {
+                    synchronized(lock) {
+                        if (finished) return
+                        finished = true
+                    }
+                    onRelease(this)
+                    onResult(DohResult.Unreachable(throwable.errorCode()))
+                }
+            } else {
+                onRelease(this)
+                onResult(DohResult.Unreachable(error.errorCode()))
             }
         }
 
-        private fun finish(outcome: DohResult) {
-            timeout?.cancel(false)
-            if (done.compareAndSet(false, true)) {
-                onRelease()
-                onResult(outcome)
+        fun answer(raw: ByteArray): DohResult {
+            val outcome = dnsAnswer(wire, raw)
+            if (outcome is DohResult.Answer && query.size >= 2) {
+                outcome.message[0] = query[0]
+                outcome.message[1] = query[1]
+            }
+            return outcome
+        }
+
+        private fun expire(request: UrlRequest) {
+            val toCancel = synchronized(lock) {
+                if (finished || currentRequest !== request) return
+                finished = true
+                timeout = null
+                currentRequest = null
+                request
+            }
+            onRelease(this)
+            toCancel.cancel()
+            onResult(DohResult.Unreachable(ErrorCode.Named(ERROR_TIMED_OUT)))
+        }
+    }
+
+    private inner class Attempt(private val call: Call) : UrlRequest.Callback {
+        private var first: ByteArray? = null
+        private var body: ByteArrayOutputStream? = null
+        private var buffer: ByteBuffer? = null
+        private var cancelResult: DohResult = DohResult.Failed
+
+        private fun recycleBuffer() {
+            buffer?.let {
+                buffer = null
+                releaseBuffer(it)
             }
         }
 
@@ -150,16 +241,18 @@ class DohClient(
             if (dohUrl(newLocationUrl) != null) {
                 request.followRedirect()
             } else {
-                result = DohResult.Rejected(info.httpStatusCode)
+                cancelResult = DohResult.Rejected(info.httpStatusCode)
                 request.cancel()
             }
         }
 
         override fun onResponseStarted(request: UrlRequest, info: UrlResponseInfo) {
             if (info.httpStatusCode == HTTP_OK) {
-                request.read(buffer)
+                val readBuffer = acquireBuffer()
+                buffer = readBuffer
+                request.read(readBuffer)
             } else {
-                result = DohResult.Rejected(info.httpStatusCode)
+                cancelResult = DohResult.Rejected(info.httpStatusCode)
                 request.cancel()
             }
         }
@@ -189,12 +282,29 @@ class DohClient(
             if (totalSize > MAX_DNS_MESSAGE) request.cancel() else request.read(byteBuffer)
         }
 
-        override fun onSucceeded(request: UrlRequest, info: UrlResponseInfo) =
-            finish(dnsAnswer(query, body?.toByteArray() ?: first ?: ByteArray(0)))
+        override fun onSucceeded(request: UrlRequest, info: UrlResponseInfo) {
+            recycleBuffer()
+            call.complete(request, call.answer(body?.toByteArray() ?: first ?: ByteArray(0)))
+        }
 
-        override fun onFailed(request: UrlRequest, info: UrlResponseInfo?, error: HttpException) =
-            finish(DohResult.Unreachable(error.errorCode()))
+        override fun onFailed(request: UrlRequest, info: UrlResponseInfo?, error: HttpException) {
+            recycleBuffer()
+            call.fail(request, error)
+        }
 
-        override fun onCanceled(request: UrlRequest, info: UrlResponseInfo?) = finish(result)
+        override fun onCanceled(request: UrlRequest, info: UrlResponseInfo?) {
+            recycleBuffer()
+            call.complete(request, cancelResult)
+        }
     }
 }
+
+private fun zeroId(query: ByteArray): ByteArray =
+    if (query.size >= 2 && (query[0] != 0.toByte() || query[1] != 0.toByte())) {
+        query.copyOf().apply {
+            this[0] = 0
+            this[1] = 0
+        }
+    } else {
+        query
+    }

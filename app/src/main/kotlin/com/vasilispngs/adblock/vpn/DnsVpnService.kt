@@ -26,6 +26,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.io.FileDescriptor
+import java.net.URI
 import kotlin.concurrent.thread
 
 class DnsVpnService : VpnService() {
@@ -33,6 +34,8 @@ class DnsVpnService : VpnService() {
     private val container by lazy { appContainer }
     private val cache = DnsCache()
     private val writeLock = Any()
+    private val inFlightLock = Any()
+    private val inFlight = HashMap<DnsCache.Key, InFlightGroup>()
     @Volatile
     private var tunnel: ParcelFileDescriptor? = null
     @Volatile
@@ -62,7 +65,12 @@ class DnsVpnService : VpnService() {
             container.tunnel.update(TunnelState.Connecting)
             connecting = scope.launch {
                 launch {
-                    container.network.online.collect { container.tunnel.setOnline(it) }
+                    var wasOnline = container.network.isOnline()
+                    container.network.online.collect { online ->
+                        container.tunnel.setOnline(online)
+                        if (online && !wasOnline && tunnel != null) warmUp(server)
+                        wasOnline = online
+                    }
                 }
                 launch {
                     container.tunnel.serverFailure.collect {
@@ -85,18 +93,22 @@ class DnsVpnService : VpnService() {
 
     private suspend fun connect(url: String?) {
         if (url == null) return stop()
-        if (url != server) {
+        val serverChanged = url != server
+        if (serverChanged) {
             server = url
             cache.clear()
+            synchronized(inFlightLock) { inFlight.clear() }
             container.doh.cancelAll()
             container.tunnel.serverChanged()
             startForeground(NOTIFICATION_ID, notification(url), ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
         }
-        if (tunnel == null) {
+        val newlyEstablished = tunnel == null
+        if (newlyEstablished) {
             if (!establish()) return stop()
             container.preferences.setEnabled(true)
         }
         publish()
+        if ((serverChanged || newlyEstablished) && container.network.isOnline()) warmUp(url)
     }
 
     private fun publish() {
@@ -110,7 +122,7 @@ class DnsVpnService : VpnService() {
     }
 
     private fun establish(): Boolean {
-        val established = Builder()
+        val builder = Builder()
             .setSession(getString(R.string.app_name))
             .setMtu(TUNNEL_MTU)
             .addAddress(TUNNEL_ADDRESS, 32)
@@ -123,7 +135,9 @@ class DnsVpnService : VpnService() {
             .setMetered(false)
             .setBlocking(false)
             .setConfigureIntent(openApp())
-            .establish() ?: return false
+        BYPASS_DNS_V4.forEach { builder.addRoute(it, 32) }
+        BYPASS_DNS_V6.forEach { builder.addRoute(it, 128) }
+        val established = builder.establish() ?: return false
         val wake = try {
             Os.pipe()
         } catch (exception: Throwable) {
@@ -165,16 +179,21 @@ class DnsVpnService : VpnService() {
                 if ((tunEvents and (OsConstants.POLLERR or OsConstants.POLLHUP or OsConstants.POLLNVAL)) != 0) break
                 if ((tunEvents and OsConstants.POLLIN) == 0) continue
 
-                val length = try {
-                    Os.read(tunnel.fileDescriptor, packet, 0, packet.size)
-                } catch (exception: ErrnoException) {
-                    if (exception.errno == OsConstants.EAGAIN || exception.errno == OsConstants.EINTR) continue else break
-                }
-                if (length <= 0) continue
-                when (val inbound = parseInboundPacket(packet, length)) {
-                    is InboundPacket.TcpSyn -> writePacket(tunnel, tcpResetPacket(inbound))
-                    is InboundPacket.UdpDns -> handleQuery(tunnel, doh, inbound.query)
-                    null -> Unit
+                while (this.tunnel === tunnel) {
+                    val length = try {
+                        Os.read(tunnel.fileDescriptor, packet, 0, packet.size)
+                    } catch (exception: ErrnoException) {
+                        if (exception.errno == OsConstants.EAGAIN) break
+                        if (exception.errno == OsConstants.EINTR) continue
+                        return
+                    }
+                    if (length <= 0) break
+                    when (val inbound = parseInboundPacket(packet, length)) {
+                        is InboundPacket.TcpSyn -> writePacket(tunnel, tcpResetPacket(inbound))
+                        is InboundPacket.UdpBlocked -> writePacket(tunnel, udpUnreachablePacket(inbound))
+                        is InboundPacket.UdpDns -> handleQuery(tunnel, doh, inbound.query)
+                        null -> Unit
+                    }
                 }
             }
         } finally {
@@ -183,17 +202,106 @@ class DnsVpnService : VpnService() {
     }
 
     private fun handleQuery(tunnel: ParcelFileDescriptor, doh: DohClient, query: DnsQuery) {
-        cache.get(query.message)?.let { cached ->
-            writePacket(tunnel, dnsResponsePacket(query, cached))
+        val key = cache.queryKey(query.message)
+        if (key != null && key.name in LOCAL_NXDOMAIN_NAMES) {
+            writePacket(tunnel, dnsResponsePacket(query, nxdomainResponse(query.message)))
             return
         }
+        cache.lookup(query.message, key)?.let { hit ->
+            writePacket(tunnel, dnsResponsePacket(query, hit.response))
+            if (hit.refresh && key != null) resolveCoalesced(tunnel, doh, key, query.message, null)
+            return
+        }
+        if (key == null) {
+            resolveDirect(tunnel, doh, query)
+        } else {
+            resolveCoalesced(tunnel, doh, key, query.message, query)
+        }
+    }
+
+    private fun resolveDirect(tunnel: ParcelFileDescriptor, doh: DohClient, query: DnsQuery) {
         val url = server
+        if (url.isEmpty()) {
+            writePacket(tunnel, dnsResponsePacket(query, serverFailure(query.message)))
+            return
+        }
         doh.resolve(url, query.message) { result ->
             if (this.tunnel !== tunnel) return@resolve
             if (result is DohResult.Answer && url == server) cache.put(query.message, result.message)
             val message = (result as? DohResult.Answer)?.message ?: serverFailure(query.message)
             writePacket(tunnel, dnsResponsePacket(query, message))
             if (url == server) container.tunnel.report(result)
+        }
+    }
+
+    private fun resolveCoalesced(
+        tunnel: ParcelFileDescriptor,
+        doh: DohClient,
+        key: DnsCache.Key,
+        sampleMessage: ByteArray,
+        waiter: DnsQuery?
+    ) {
+        val url = server
+        if (url.isEmpty()) {
+            waiter?.let { writePacket(tunnel, dnsResponsePacket(it, serverFailure(it.message))) }
+            return
+        }
+        val group = synchronized(inFlightLock) {
+            val existing = inFlight[key]
+            if (existing != null && existing.url == url) {
+                if (waiter == null) return
+                if (existing.waiters.size < MAX_COALESCED_WAITERS) {
+                    existing.waiters.add(waiter)
+                    return
+                }
+            }
+            val created = InFlightGroup(url, if (waiter != null) mutableListOf(waiter) else mutableListOf())
+            if (existing == null || existing.url != url) inFlight[key] = created
+            created
+        }
+        doh.resolve(url, sampleMessage) { result ->
+            val pending = synchronized(inFlightLock) {
+                if (inFlight[key] === group) inFlight.remove(key)
+                val snapshot = group.waiters.toList()
+                group.waiters.clear()
+                snapshot
+            }
+            if (this.tunnel !== tunnel) return@resolve
+            if (result is DohResult.Answer && url == server) cache.put(sampleMessage, result.message, key)
+            if (pending.size == 1) {
+                val target = pending[0]
+                val message = (result as? DohResult.Answer)?.message?.let { stampId(it, target.message, copy = false) }
+                    ?: serverFailure(target.message)
+                writePacket(tunnel, dnsResponsePacket(target, message))
+            } else {
+                for (target in pending) {
+                    val message = (result as? DohResult.Answer)?.message?.let { stampId(it, target.message, copy = true) }
+                        ?: serverFailure(target.message)
+                    writePacket(tunnel, dnsResponsePacket(target, message))
+                }
+            }
+            if (url == server && (pending.isNotEmpty() || result is DohResult.Answer)) container.tunnel.report(result)
+        }
+    }
+
+    private fun stampId(response: ByteArray, query: ByteArray, copy: Boolean): ByteArray {
+        val out = if (copy) response.copyOf() else response
+        if (out.size >= 2 && query.size >= 2) {
+            out[0] = query[0]
+            out[1] = query[1]
+        }
+        return out
+    }
+
+    private fun warmUp(url: String) {
+        if (url.isEmpty()) return
+        val host = runCatching { URI(url).host }.getOrNull() ?: return
+        val query = addressQuery(if (host.startsWith('[')) PROBE_HOST else host)
+        container.doh.resolve(url, query) { result ->
+            if (result is DohResult.Answer && url == server) {
+                cache.put(query, result.message)
+                container.tunnel.report(result)
+            }
         }
     }
 
@@ -226,6 +334,7 @@ class DnsVpnService : VpnService() {
             val _ = runCatching { Os.close(fd) }
         }
         val _ = runCatching { current?.close() }
+        synchronized(inFlightLock) { inFlight.clear() }
         container.doh.cancelAll()
         cache.clear()
         container.tunnel.update(TunnelState.Off)
@@ -243,6 +352,8 @@ class DnsVpnService : VpnService() {
     private fun openApp(): PendingIntent =
         PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
 
+    private class InFlightGroup(val url: String, val waiters: MutableList<DnsQuery>)
+
     companion object {
         internal const val ACTION_STOP = "com.vasilispngs.adblock.STOP"
         private const val CHANNEL_ID = "dns"
@@ -251,7 +362,48 @@ class DnsVpnService : VpnService() {
         private const val DNS_ADDRESS = "198.18.0.53"
         private const val TUNNEL_ADDRESS_V6 = "fd00:198:18::1"
         private const val DNS_ADDRESS_V6 = "fd00:198:18::53"
+        private const val PROBE_HOST = "example.com"
         private const val MAX_PACKET = 0xFFFF
+        private const val MAX_COALESCED_WAITERS = 16
+        private val LOCAL_NXDOMAIN_NAMES = setOf(
+            "_dns.resolver.arpa",
+            "use-application-dns.net"
+        )
+        private val BYPASS_DNS_V4 = arrayOf(
+            "8.8.8.8",
+            "8.8.4.4",
+            "1.1.1.1",
+            "1.0.0.1",
+            "104.16.248.249",
+            "104.16.249.249",
+            "162.159.61.4",
+            "172.64.41.4",
+            "9.9.9.9",
+            "149.112.112.112",
+            "208.67.222.222",
+            "208.67.220.220",
+            "146.112.41.2",
+            "223.5.5.5",
+            "223.6.6.6",
+            "119.29.29.29"
+        )
+        private val BYPASS_DNS_V6 = arrayOf(
+            "2001:4860:4860::8888",
+            "2001:4860:4860::8844",
+            "2606:4700:4700::1111",
+            "2606:4700:4700::1001",
+            "2606:4700::6810:f8f9",
+            "2606:4700::6810:f9f9",
+            "2803:f800:53::4",
+            "2a06:98c1:52::4",
+            "2620:fe::fe",
+            "2620:fe::9",
+            "2620:119:35::35",
+            "2620:119:53::53",
+            "2620:119:fc::2",
+            "2400:3200::1",
+            "2400:3200:baba::1"
+        )
     }
 }
 

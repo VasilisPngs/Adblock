@@ -12,6 +12,7 @@ import android.net.VpnService
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.ManagedActivityResultLauncher
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -51,6 +52,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -215,9 +217,17 @@ fun DnsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val resources = LocalResources.current
+    val settingsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        viewModel.refresh()
+    }
+    val requestBattery = {
+        if (!context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)) {
+            launchSettings(settingsLauncher, batterySettingsIntents(context))
+        }
+    }
     val connect = {
         viewModel.connect()
-        requestUnrestrictedBattery(context)
+        requestBattery()
     }
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) connect() else viewModel.cancel()
@@ -266,6 +276,9 @@ fun DnsScreen(
             onPendingUrlCleared = viewModel::pendingUrlCleared,
             onPrivateDns = { openSettings(context, Settings.ACTION_WIRELESS_SETTINGS) },
             onVpnSettings = { openSettings(context, Settings.ACTION_VPN_SETTINGS) },
+            onBatteryOptimization = requestBattery,
+            onAppSettings = { launchSettings(settingsLauncher, listOf(appDetailsIntent(context))) },
+            onUnusedRestrictions = { launchSettings(settingsLauncher, unusedRestrictionsIntents(context)) },
             themeMode = themeMode,
             onThemeChange = viewModel::setThemeMode,
             selfUpdate = selfUpdate,
@@ -288,6 +301,9 @@ internal fun DnsScreen(
     selfUpdate: SelfUpdate,
     onUpdateApp: () -> Unit,
     onPendingUrlCleared: () -> Unit = {},
+    onBatteryOptimization: () -> Unit = {},
+    onAppSettings: () -> Unit = {},
+    onUnusedRestrictions: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val backStack = rememberSerializable(serializer = serializer()) { NavBackStack<Screen>(Screen.Home) }
@@ -469,7 +485,10 @@ internal fun DnsScreen(
                                 onEnabledChange = { enabled -> if (enabled && uiState.url.isEmpty()) editing = true else onEnabledChange(enabled) },
                                 onUrl = { editing = true },
                                 onPrivateDns = onPrivateDns,
-                                onVpnSettings = onVpnSettings
+                                onVpnSettings = onVpnSettings,
+                                onBatteryOptimization = onBatteryOptimization,
+                                onAppSettings = onAppSettings,
+                                onUnusedRestrictions = onUnusedRestrictions
                             )
                             Screen.Settings -> SettingsView(
                                 listState = settingsListState,
@@ -523,6 +542,18 @@ internal fun DnsScreen(
     }
 }
 
+private enum class HomeRow {
+    Dns,
+    Url,
+    ServerFailure,
+    AlwaysOn,
+    Lockdown,
+    BackgroundRestricted,
+    BatteryOptimization,
+    UnusedRestrictions,
+    PrivateDns
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun HomeView(
@@ -535,17 +566,31 @@ private fun HomeView(
     onEnabledChange: (Boolean) -> Unit,
     onUrl: () -> Unit,
     onPrivateDns: () -> Unit,
-    onVpnSettings: () -> Unit
+    onVpnSettings: () -> Unit,
+    onBatteryOptimization: () -> Unit,
+    onAppSettings: () -> Unit,
+    onUnusedRestrictions: () -> Unit
 ) {
     val motion = MaterialTheme.motionScheme
     val fade = motion.defaultEffectsSpec<Float>()
     val placement = motion.defaultSpatialSpec<IntOffset>()
     val reveal = rememberTopReveal(listState, barState)
     val on = uiState.tunnel != TunnelState.Off
-    val alwaysOnShown = uiState.vpnSettings && uiState.tunnel == TunnelState.On
     val lockdown = uiState.tunnel == TunnelState.Lockdown
-    val serverRows = if (uiState.serverFailure != null) 1 else 0
-    val count = 2 + serverRows + (if (alwaysOnShown || lockdown) 1 else 0) + (if (uiState.privateDnsServer != null) 1 else 0)
+    val rows = buildList {
+        add(HomeRow.Dns)
+        add(HomeRow.Url)
+        if (uiState.serverFailure != null) add(HomeRow.ServerFailure)
+        if (uiState.vpnSettings && uiState.tunnel == TunnelState.On) add(HomeRow.AlwaysOn)
+        if (lockdown) add(HomeRow.Lockdown)
+        if (on && uiState.backgroundRestricted) {
+            add(HomeRow.BackgroundRestricted)
+        } else if (on && uiState.batteryOptimized) {
+            add(HomeRow.BatteryOptimization)
+        }
+        if (on && uiState.unusedRestrictions) add(HomeRow.UnusedRestrictions)
+        if (uiState.privateDnsServer != null) add(HomeRow.PrivateDns)
+    }
     LazyColumn(
         state = listState,
         modifier = Modifier
@@ -556,141 +601,170 @@ private fun HomeView(
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
     ) {
-        item(key = "dns") {
-            val supporting = @Composable { Text(text = stringResource(uiState.tunnel.labelRes)) }
-            val title = @Composable { Text(text = stringResource(R.string.dns_over_https)) }
-            if (uiState.tunnel == TunnelState.AlwaysOn || lockdown) {
-                SegmentedListItem(
-                    checked = true,
-                    onCheckedChange = { onVpnSettings() },
-                    modifier = reveal.modifier
-                        .animateItem(fade, placement, fade)
-                        .semantics { role = Role.Switch },
-                    shapes = ListItemDefaults.segmentedShapes(0, count),
-                    colors = listItemColors(),
-                    supportingContent = supporting,
-                    trailingContent = { Switch(checked = true, onCheckedChange = null, enabled = false) },
-                    content = title
-                )
-            } else {
-                SegmentedListItem(
-                    checked = on,
-                    onCheckedChange = onEnabledChange,
-                    modifier = reveal.modifier
-                        .animateItem(fade, placement, fade)
-                        .semantics { role = Role.Switch },
-                    shapes = ListItemDefaults.segmentedShapes(0, count),
-                    colors = listItemColors(),
-                    supportingContent = supporting,
-                    trailingContent = { Switch(checked = on, onCheckedChange = null) },
-                    content = title
-                )
-            }
-        }
+        itemsIndexed(rows, key = { _, row -> row.name }) { index, row ->
+            val shapes = ListItemDefaults.segmentedShapes(index, rows.size)
+            val animated = Modifier.animateItem(fade, placement, fade)
+            when (row) {
+                HomeRow.Dns -> {
+                    val supporting = @Composable { Text(text = stringResource(uiState.tunnel.labelRes)) }
+                    val title = @Composable { Text(text = stringResource(R.string.dns_over_https)) }
+                    if (uiState.tunnel == TunnelState.AlwaysOn || lockdown) {
+                        SegmentedListItem(
+                            checked = true,
+                            onCheckedChange = { onVpnSettings() },
+                            modifier = reveal.modifier
+                                .then(animated)
+                                .semantics { role = Role.Switch },
+                            shapes = shapes,
+                            colors = listItemColors(),
+                            supportingContent = supporting,
+                            trailingContent = { Switch(checked = true, onCheckedChange = null, enabled = false) },
+                            content = title
+                        )
+                    } else {
+                        SegmentedListItem(
+                            checked = on,
+                            onCheckedChange = onEnabledChange,
+                            modifier = reveal.modifier
+                                .then(animated)
+                                .semantics { role = Role.Switch },
+                            shapes = shapes,
+                            colors = listItemColors(),
+                            supportingContent = supporting,
+                            trailingContent = { Switch(checked = on, onCheckedChange = null) },
+                            content = title
+                        )
+                    }
+                }
 
-        item(key = "url") {
-            SegmentedListItem(
-                onClick = onUrl,
-                enabled = uiState.tunnel != TunnelState.Connecting && !uiState.checkingUrl,
-                modifier = Modifier.animateItem(fade, placement, fade),
-                shapes = ListItemDefaults.segmentedShapes(1, count),
-                colors = listItemColors(),
-                supportingContent = {
-                    Text(
-                        text = when {
-                            uiState.checkingUrl -> stringResource(R.string.server_url_checking)
-                            uiState.url.isEmpty() -> stringResource(R.string.server_url_not_set)
-                            else -> uiState.url
+                HomeRow.Url -> {
+                    SegmentedListItem(
+                        onClick = onUrl,
+                        enabled = uiState.tunnel != TunnelState.Connecting && !uiState.checkingUrl,
+                        modifier = animated,
+                        shapes = shapes,
+                        colors = listItemColors(),
+                        supportingContent = {
+                            Text(
+                                text = when {
+                                    uiState.checkingUrl -> stringResource(R.string.server_url_checking)
+                                    uiState.url.isEmpty() -> stringResource(R.string.server_url_not_set)
+                                    else -> uiState.url
+                                }
+                            )
+                        },
+                        trailingContent = if (uiState.checkingUrl) {
+                            { LoadingIndicator(modifier = Modifier.size(InlineProgressSize)) }
+                        } else {
+                            null
                         }
-                    )
-                },
-                trailingContent = if (uiState.checkingUrl) {
-                    { LoadingIndicator(modifier = Modifier.size(InlineProgressSize)) }
-                } else {
-                    null
+                    ) {
+                        Text(text = stringResource(R.string.server_url))
+                    }
                 }
-            ) {
-                Text(text = stringResource(R.string.server_url))
-            }
-        }
 
-        uiState.serverFailure?.let { failure ->
-            item(key = "server-failing") {
-                SegmentedListItem(
-                    onClick = onUrl,
-                    modifier = Modifier.animateItem(fade, placement, fade),
-                    shapes = ListItemDefaults.segmentedShapes(2, count),
-                    colors = listItemColors(),
-                    leadingContent = {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_warning),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                    },
-                    supportingContent = { Text(text = stringResource(R.string.server_not_answering_description)) }
-                ) {
-                    Text(text = stringResource(R.string.server_not_answering).withCode(failure.errorCode(), LocalResources.current))
+                HomeRow.ServerFailure -> {
+                    val failure = uiState.serverFailure ?: return@itemsIndexed
+                    SegmentedListItem(
+                        onClick = onUrl,
+                        modifier = animated,
+                        shapes = shapes,
+                        colors = listItemColors(),
+                        leadingContent = { WarningIcon() },
+                        supportingContent = { Text(text = stringResource(R.string.server_not_answering_description)) }
+                    ) {
+                        Text(text = stringResource(R.string.server_not_answering).withCode(failure.errorCode(), LocalResources.current))
+                    }
                 }
-            }
-        }
 
-        if (alwaysOnShown) {
-            item(key = "always-on") {
-                SegmentedListItem(
-                    onClick = onVpnSettings,
-                    modifier = Modifier.animateItem(fade, placement, fade),
-                    shapes = ListItemDefaults.segmentedShapes(2 + serverRows, count),
-                    colors = listItemColors(),
-                    supportingContent = { Text(text = stringResource(R.string.always_on_vpn_description)) }
-                ) {
-                    Text(text = stringResource(R.string.always_on_vpn))
+                HomeRow.AlwaysOn -> {
+                    SegmentedListItem(
+                        onClick = onVpnSettings,
+                        modifier = animated,
+                        shapes = shapes,
+                        colors = listItemColors(),
+                        supportingContent = { Text(text = stringResource(R.string.always_on_vpn_description)) }
+                    ) {
+                        Text(text = stringResource(R.string.always_on_vpn))
+                    }
                 }
-            }
-        }
 
-        if (lockdown) {
-            item(key = "lockdown") {
-                SegmentedListItem(
-                    onClick = onVpnSettings,
-                    modifier = Modifier.animateItem(fade, placement, fade),
-                    shapes = ListItemDefaults.segmentedShapes(2 + serverRows, count),
-                    colors = listItemColors(),
-                    leadingContent = {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_warning),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                    },
-                    supportingContent = { Text(text = stringResource(R.string.lockdown_on_description)) }
-                ) {
-                    Text(text = stringResource(R.string.lockdown_on))
+                HomeRow.Lockdown -> {
+                    SegmentedListItem(
+                        onClick = onVpnSettings,
+                        modifier = animated,
+                        shapes = shapes,
+                        colors = listItemColors(),
+                        leadingContent = { WarningIcon() },
+                        supportingContent = { Text(text = stringResource(R.string.lockdown_on_description)) }
+                    ) {
+                        Text(text = stringResource(R.string.lockdown_on))
+                    }
                 }
-            }
-        }
 
-        uiState.privateDnsServer?.let { server ->
-            item(key = "private-dns") {
-                SegmentedListItem(
-                    onClick = onPrivateDns,
-                    modifier = Modifier.animateItem(fade, placement, fade),
-                    shapes = ListItemDefaults.segmentedShapes(count - 1, count),
-                    colors = listItemColors(),
-                    leadingContent = {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_warning),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                    },
-                    supportingContent = { Text(text = stringResource(R.string.private_dns_on_description)) }
-                ) {
-                    Text(text = stringResource(R.string.private_dns_on, server))
+                HomeRow.BackgroundRestricted -> {
+                    SegmentedListItem(
+                        onClick = onAppSettings,
+                        modifier = animated,
+                        shapes = shapes,
+                        colors = listItemColors(),
+                        leadingContent = { WarningIcon() },
+                        supportingContent = { Text(text = stringResource(R.string.background_restricted_description)) }
+                    ) {
+                        Text(text = stringResource(R.string.background_restricted))
+                    }
+                }
+
+                HomeRow.BatteryOptimization -> {
+                    SegmentedListItem(
+                        onClick = onBatteryOptimization,
+                        modifier = animated,
+                        shapes = shapes,
+                        colors = listItemColors(),
+                        leadingContent = { WarningIcon() },
+                        supportingContent = { Text(text = stringResource(R.string.battery_optimization_description)) }
+                    ) {
+                        Text(text = stringResource(R.string.battery_optimization_on))
+                    }
+                }
+
+                HomeRow.UnusedRestrictions -> {
+                    SegmentedListItem(
+                        onClick = onUnusedRestrictions,
+                        modifier = animated,
+                        shapes = shapes,
+                        colors = listItemColors(),
+                        supportingContent = { Text(text = stringResource(R.string.unused_app_restrictions_description)) }
+                    ) {
+                        Text(text = stringResource(R.string.unused_app_restrictions))
+                    }
+                }
+
+                HomeRow.PrivateDns -> {
+                    val server = uiState.privateDnsServer ?: return@itemsIndexed
+                    SegmentedListItem(
+                        onClick = onPrivateDns,
+                        modifier = animated,
+                        shapes = shapes,
+                        colors = listItemColors(),
+                        leadingContent = { WarningIcon() },
+                        supportingContent = { Text(text = stringResource(R.string.private_dns_on_description)) }
+                    ) {
+                        Text(text = stringResource(R.string.private_dns_on, server))
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun WarningIcon() {
+    Icon(
+        painter = painterResource(R.drawable.ic_warning),
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.error
+    )
 }
 
 @Composable
@@ -937,12 +1011,33 @@ private fun askForNotifications(context: Context, activity: Activity?): Boolean 
         activity?.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) == false
 
 @SuppressLint("BatteryLife")
-private fun requestUnrestrictedBattery(context: Context) {
-    if (context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)) return
-    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri())
-    try {
-        context.startActivity(intent)
-    } catch (_: ActivityNotFoundException) {
+private fun batterySettingsIntents(context: Context): List<Intent> {
+    val packageUri = "package:${context.packageName}".toUri()
+    return listOf(
+        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, packageUri),
+        Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+        appDetailsIntent(context)
+    )
+}
+
+private fun unusedRestrictionsIntents(context: Context): List<Intent> {
+    val packageUri = "package:${context.packageName}".toUri()
+    return listOf(
+        Intent(Intent.ACTION_AUTO_REVOKE_PERMISSIONS, packageUri),
+        appDetailsIntent(context)
+    )
+}
+
+private fun appDetailsIntent(context: Context): Intent =
+    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())
+
+private fun launchSettings(launcher: ManagedActivityResultLauncher<Intent, *>, intents: List<Intent>) {
+    for (intent in intents) {
+        try {
+            launcher.launch(intent)
+            return
+        } catch (_: ActivityNotFoundException) {
+        }
     }
 }
 
