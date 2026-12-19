@@ -77,17 +77,25 @@ class SelfUpdater(
             }
             if (result is ReleaseCheck.Found) {
                 release = result.release
-                state.value = if (result.release == null) SelfUpdate.Idle else SelfUpdate.Available
+                if (state.value != SelfUpdate.Downloading) {
+                    state.value = if (result.release == null) SelfUpdate.Idle else SelfUpdate.Available
+                }
             }
         }
     }
 
     fun update() {
-        if (work?.isActive == true) return
-        val newer = release ?: return
+        if (release == null) return
         if (state.value != SelfUpdate.Available && state.value !is SelfUpdate.Failed) return
+        val checking = work
         state.value = SelfUpdate.Downloading
         work = scope.launch {
+            checking?.join()
+            val newer = release
+            if (newer == null) {
+                state.value = SelfUpdate.Idle
+                return@launch
+            }
             if (download(newer)) install(newer)
         }
     }

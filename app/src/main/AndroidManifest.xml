@@ -76,6 +76,26 @@
             </intent-filter>
         </service>
 
+        <service
+            android:name=".vpn.ProtectionTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_shield"
+            android:label="@string/protection"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+            <meta-data
+                android:name="android.service.quicksettings.TILE_CATEGORY"
+                android:value="android.service.quicksettings.CATEGORY_CONNECTIVITY" />
+        </service>
+
         <receiver
             android:name=".vpn.StartReceiver"
             android:exported="false">

@@ -225,12 +225,8 @@ fun DnsScreen(
             launchSettings(settingsLauncher, batterySettingsIntents(context))
         }
     }
-    val connect = {
-        viewModel.connect()
-        requestBattery()
-    }
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) connect() else viewModel.cancel()
+        if (result.resultCode == Activity.RESULT_OK) viewModel.connect() else viewModel.cancel()
     }
     val activity = LocalActivity.current
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -243,7 +239,7 @@ fun DnsScreen(
     if (uiState.readyToConnect) {
         SideEffect(Unit) {
             viewModel.connectRequestHandled()
-            VpnService.prepare(context)?.let(consent::launch) ?: connect()
+            VpnService.prepare(context)?.let(consent::launch) ?: viewModel.connect()
         }
     }
 

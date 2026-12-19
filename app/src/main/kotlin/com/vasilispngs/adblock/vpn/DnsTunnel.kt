@@ -3,14 +3,18 @@ package com.vasilispngs.adblock.vpn
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.ServiceStartNotAllowedException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.PowerManager
 import android.provider.Settings
+import android.service.quicksettings.TileService
 import androidx.core.net.toUri
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 
 enum class TunnelState { Off, Connecting, On, AlwaysOn, Lockdown }
 
@@ -60,8 +64,9 @@ class DnsTunnel(private val context: Context) {
     }
 
     internal fun update(state: TunnelState) {
-        _state.value = state
+        val previous = _state.getAndUpdate { state }
         if (state == TunnelState.Connecting) _serverFailure.value = null
+        if (previous != state) TileService.requestListeningState(context, ComponentName(context, ProtectionTileService::class.java))
     }
 
     internal fun serverChanged() {
@@ -95,5 +100,6 @@ class DnsTunnel(private val context: Context) {
         hasActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, packageUri)) ||
             hasActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
 
-    private fun hasActivity(intent: Intent): Boolean = intent.resolveActivity(context.packageManager) != null
+    private fun hasActivity(intent: Intent): Boolean =
+        context.packageManager.resolveActivity(intent, PackageManager.ResolveInfoFlags.of(0)) != null
 }
