@@ -72,18 +72,13 @@ class DohClient(
             inFlight.decrementAndGet()
         }
         active.add(call)
-        try {
-            call.start()
-        } catch (exception: Throwable) {
-            call.abort()
-            throw exception
-        }
+        call.launch()
     }
 
     suspend fun resolve(url: String, query: ByteArray): DohResult = suspendCancellableCoroutine { continuation ->
         val call = Call(url, query, { if (continuation.isActive) continuation.resume(it) }) {}
         continuation.invokeOnCancellation { call.abort() }
-        call.start()
+        call.launch()
     }
 
     fun cancelAll() {
@@ -140,6 +135,15 @@ class DohClient(
                 currentRequest = request
                 request.start()
                 timeout = executor.schedule({ expire(attempt) }, timeoutMillis, TimeUnit.MILLISECONDS)
+            }
+        }
+
+        fun launch() {
+            try {
+                start()
+            } catch (exception: Exception) {
+                abort()
+                onResult(DohResult.Unreachable(exception.errorCode()))
             }
         }
 

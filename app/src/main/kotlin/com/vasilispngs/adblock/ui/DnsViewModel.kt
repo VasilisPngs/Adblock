@@ -116,7 +116,6 @@ class DnsViewModel(
         val id = ++urlCheckId
         urlCheck?.cancel()
         urlCheck = viewModelScope.launch {
-            if (tunnel.state.value !in Running) return@launch preferences.setUrl(normalized)
             request.update { it.copy(checkingUrl = true) }
             try {
                 val result = ask(normalized)

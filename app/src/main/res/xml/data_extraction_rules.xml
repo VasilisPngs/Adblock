@@ -5,5 +5,6 @@
     </cloud-backup>
     <device-transfer>
         <include domain="file" path="datastore/app_preferences.preferences_pb" />
+        <include domain="file" path="datastore/dns_preferences.preferences_pb" />
     </device-transfer>
 </data-extraction-rules>
