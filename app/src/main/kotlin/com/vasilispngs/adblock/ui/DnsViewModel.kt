@@ -44,6 +44,7 @@ data class DnsUiState(
     val loaded: Boolean = false,
     val readyToConnect: Boolean = false,
     val checkingUrl: Boolean = false,
+    val checkingServer: Boolean = false,
     val failure: DohResult? = null,
     val pendingUrl: String? = null
 )
@@ -52,6 +53,7 @@ private data class Request(
     val starting: Boolean = false,
     val readyToConnect: Boolean = false,
     val checkingUrl: Boolean = false,
+    val checkingServer: Boolean = false,
     val failure: DohResult? = null,
     val pendingUrl: String? = null
 )
@@ -68,6 +70,8 @@ class DnsViewModel(
     private var probe: Job? = null
     private var urlCheck: Job? = null
     private var urlCheckId = 0L
+    private var serverCheck: Job? = null
+    private var serverCheckId = 0L
 
     val uiState: StateFlow<DnsUiState> =
         combine(
@@ -85,6 +89,7 @@ class DnsViewModel(
                 loaded = true,
                 readyToConnect = request.readyToConnect,
                 checkingUrl = request.checkingUrl,
+                checkingServer = request.checkingServer,
                 failure = request.failure,
                 pendingUrl = request.pendingUrl
             )
@@ -120,12 +125,32 @@ class DnsViewModel(
             try {
                 val result = ask(normalized)
                 if (result is DohResult.Answer) {
+                    serverCheck?.cancel()
+                    request.update { it.copy(checkingServer = false) }
                     preferences.setUrl(normalized)
                 } else {
                     request.update { it.copy(failure = result) }
                 }
             } finally {
                 if (urlCheckId == id) request.update { it.copy(checkingUrl = false) }
+            }
+        }
+    }
+
+    fun recheckServer() {
+        if (tunnel.state.value !in Running || tunnel.serverFailure.value == null) return
+        val id = ++serverCheckId
+        serverCheck?.cancel()
+        serverCheck = viewModelScope.launch {
+            val server = dohUrl(uiState.value.url) ?: dohUrl(preferences.currentUrl()) ?: return@launch
+            request.update { it.copy(checkingServer = true) }
+            try {
+                val result = ask(server)
+                if (tunnel.state.value in Running && dohUrl(preferences.currentUrl()) == server) {
+                    tunnel.report(result)
+                }
+            } finally {
+                if (serverCheckId == id) request.update { it.copy(checkingServer = false) }
             }
         }
     }
@@ -158,13 +183,17 @@ class DnsViewModel(
     fun turnOff() {
         probe?.cancel()
         urlCheck?.cancel()
-        request.update { it.copy(starting = false, readyToConnect = false, checkingUrl = false) }
+        serverCheck?.cancel()
+        request.update { it.copy(starting = false, readyToConnect = false, checkingUrl = false, checkingServer = false) }
         tunnel.stop()
     }
 
     fun refresh() {
         tunnel.refreshBackground()
-        if (tunnel.state.value in Running) tunnel.start()
+        if (tunnel.state.value in Running) {
+            tunnel.start()
+            if (tunnel.serverFailure.value != null) recheckServer()
+        }
     }
 
     fun failureShown() {

@@ -18,6 +18,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
@@ -123,6 +127,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -253,6 +258,7 @@ fun DnsScreen(
                 }
             },
             onUrlChange = viewModel::setUrl,
+            onRetryServer = viewModel::recheckServer,
             onPendingUrlCleared = viewModel::pendingUrlCleared,
             onPrivateDns = { openSettings(context, Settings.ACTION_WIRELESS_SETTINGS) },
             onVpnSettings = { openSettings(context, Settings.ACTION_VPN_SETTINGS) },
@@ -279,6 +285,7 @@ internal fun DnsScreen(
     onThemeChange: (ThemeMode) -> Unit,
     selfUpdate: SelfUpdate,
     onUpdateApp: () -> Unit,
+    onRetryServer: () -> Unit = {},
     onPendingUrlCleared: () -> Unit = {},
     onBatteryOptimization: () -> Unit = {},
     onAppSettings: () -> Unit = {},
@@ -462,6 +469,7 @@ internal fun DnsScreen(
                                 uiState = uiState,
                                 onEnabledChange = { enabled -> if (enabled && uiState.url.isEmpty()) editing = true else onEnabledChange(enabled) },
                                 onUrl = { editing = true },
+                                onRetryServer = onRetryServer,
                                 onPrivateDns = onPrivateDns,
                                 onVpnSettings = onVpnSettings,
                                 onBatteryOptimization = onBatteryOptimization,
@@ -542,6 +550,7 @@ private fun HomeView(
     uiState: DnsUiState,
     onEnabledChange: (Boolean) -> Unit,
     onUrl: () -> Unit,
+    onRetryServer: () -> Unit,
     onPrivateDns: () -> Unit,
     onVpnSettings: () -> Unit,
     onBatteryOptimization: () -> Unit,
@@ -583,17 +592,34 @@ private fun HomeView(
                 HomeRow.Dns -> {
                     val title = @Composable { Text(text = stringResource(uiState.tunnel.labelRes)) }
                     if (uiState.tunnel == TunnelState.AlwaysOn || lockdown) {
-                        SegmentedListItem(
-                            checked = true,
-                            onCheckedChange = { onVpnSettings() },
-                            modifier = reveal.modifier
-                                .then(animated)
-                                .semantics { role = Role.Switch },
-                            shapes = shapes,
-                            colors = listItemColors(),
-                            trailingContent = { Switch(checked = true, onCheckedChange = null, enabled = false) },
-                            content = title
+                        val base = listItemColors()
+                        val lockedColors = base.copy(
+                            containerColor = base.selectedContainerColor,
+                            contentColor = base.selectedContentColor,
+                            trailingContentColor = base.selectedTrailingContentColor
                         )
+                        val lockedSwitch = @Composable { Switch(checked = true, onCheckedChange = null, enabled = false) }
+                        if (uiState.vpnSettings) {
+                            val openVpnSettings = stringResource(R.string.open_vpn_settings)
+                            SegmentedListItem(
+                                onClick = onVpnSettings,
+                                modifier = reveal.modifier
+                                    .then(animated)
+                                    .semantics { onClick(label = openVpnSettings, action = null) },
+                                shapes = shapes,
+                                colors = lockedColors,
+                                trailingContent = lockedSwitch,
+                                content = title
+                            )
+                        } else {
+                            SegmentedListItem(
+                                modifier = reveal.modifier.then(animated),
+                                shapes = shapes,
+                                colors = lockedColors,
+                                trailingContent = lockedSwitch,
+                                content = title
+                            )
+                        }
                     } else {
                         SegmentedListItem(
                             checked = on,
@@ -625,11 +651,7 @@ private fun HomeView(
                                 }
                             )
                         },
-                        trailingContent = if (uiState.checkingUrl) {
-                            { LoadingIndicator(modifier = Modifier.size(InlineProgressSize)) }
-                        } else {
-                            null
-                        }
+                        trailingContent = rememberTrailingSpinner(uiState.checkingUrl)
                     ) {
                         Text(text = stringResource(R.string.server_url))
                     }
@@ -638,12 +660,14 @@ private fun HomeView(
                 HomeRow.ServerFailure -> {
                     val failure = uiState.serverFailure ?: return@itemsIndexed
                     SegmentedListItem(
-                        onClick = onUrl,
+                        onClick = onRetryServer,
+                        enabled = !uiState.checkingServer,
                         modifier = animated,
                         shapes = shapes,
                         colors = listItemColors(),
                         leadingContent = { WarningIcon() },
-                        supportingContent = { Text(text = stringResource(R.string.server_not_answering_description)) }
+                        supportingContent = { Text(text = stringResource(R.string.server_not_answering_description)) },
+                        trailingContent = rememberTrailingSpinner(uiState.checkingServer)
                     ) {
                         Text(text = stringResource(R.string.server_not_answering).withCode(failure.errorCode(), LocalResources.current))
                     }
@@ -725,6 +749,24 @@ private fun WarningIcon() {
         contentDescription = null,
         tint = MaterialTheme.colorScheme.error
     )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun rememberTrailingSpinner(visible: Boolean): (@Composable () -> Unit)? {
+    val state = remember { MutableTransitionState(visible) }
+    state.targetState = visible
+    if (!state.currentState && !state.targetState) return null
+    val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    return {
+        AnimatedVisibility(
+            visibleState = state,
+            enter = fadeIn(fade),
+            exit = fadeOut(fade)
+        ) {
+            LoadingIndicator(modifier = Modifier.size(InlineProgressSize))
+        }
+    }
 }
 
 @Composable
