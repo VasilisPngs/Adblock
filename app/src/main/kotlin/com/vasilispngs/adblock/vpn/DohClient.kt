@@ -142,14 +142,17 @@ class DohClient(
             try {
                 start()
             } catch (exception: Exception) {
-                abort()
-                onResult(DohResult.Unreachable(exception.errorCode()))
+                if (cancelCall()) onResult(DohResult.Unreachable(exception.errorCode()))
             }
         }
 
         fun abort() {
+            val _ = cancelCall()
+        }
+
+        private fun cancelCall(): Boolean {
             val toCancel = synchronized(lock) {
-                if (finished) return
+                if (finished) return false
                 finished = true
                 timeout?.cancel(false)
                 timeout = null
@@ -160,6 +163,7 @@ class DohClient(
             }
             onRelease(this)
             toCancel?.cancel()
+            return true
         }
 
         fun complete(attempt: Attempt, outcome: DohResult) {

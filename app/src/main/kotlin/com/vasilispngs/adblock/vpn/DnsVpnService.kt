@@ -247,29 +247,21 @@ class DnsVpnService : VpnService() {
             }
             if (this.tunnel !== tunnel) return@resolve
             if (result is DohResult.Answer && url == server) cache.put(query.message, result.message, key)
-            if (pending.size == 1) {
-                val target = pending[0]
-                val message = (result as? DohResult.Answer)?.message?.let { stampId(it, target.message, copy = false) }
+            for (target in pending) {
+                val message = (result as? DohResult.Answer)?.message?.let { stampId(it, target.message) }
                     ?: serverFailure(target.message)
                 writePacket(tunnel, dnsResponsePacket(target, message))
-            } else {
-                for (target in pending) {
-                    val message = (result as? DohResult.Answer)?.message?.let { stampId(it, target.message, copy = true) }
-                        ?: serverFailure(target.message)
-                    writePacket(tunnel, dnsResponsePacket(target, message))
-                }
             }
             if (url == server) container.tunnel.report(result)
         }
     }
 
-    private fun stampId(response: ByteArray, query: ByteArray, copy: Boolean): ByteArray {
-        val out = if (copy) response.copyOf() else response
-        if (out.size >= 2 && query.size >= 2) {
-            out[0] = query[0]
-            out[1] = query[1]
+    private fun stampId(response: ByteArray, query: ByteArray): ByteArray {
+        if (response.size >= 2 && query.size >= 2) {
+            response[0] = query[0]
+            response[1] = query[1]
         }
-        return out
+        return response
     }
 
     private fun writePacket(target: ParcelFileDescriptor, bytes: ByteArray) {
@@ -282,7 +274,7 @@ class DnsVpnService : VpnService() {
     private fun stop() {
         connecting?.cancel()
         connecting = null
-        container.scope.launch { container.preferences.setEnabled(false) }
+        container.scope.launch(Dispatchers.Main.immediate) { container.preferences.setEnabled(false) }
         close()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
