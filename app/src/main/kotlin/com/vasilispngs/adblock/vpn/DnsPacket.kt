@@ -48,9 +48,6 @@ internal class DnsQuery(
     val message: ByteArray
 )
 
-internal fun parseDnsQuery(packet: ByteArray, length: Int): DnsQuery? =
-    (parseInboundPacket(packet, length) as? InboundPacket.UdpDns)?.query
-
 internal fun parseInboundPacket(packet: ByteArray, length: Int): InboundPacket? {
     if (length < IPV4_HEADER) return null
     return when (packet[0].toInt() ushr 4) {
@@ -171,7 +168,7 @@ internal fun serverFailure(query: ByteArray): ByteArray = query.copyOf().apply {
     this[3] = 0x82.toByte()
 }
 
-internal fun truncatedResponse(query: ByteArray, maxPayload: Int): ByteArray {
+private fun truncatedResponse(query: ByteArray, maxPayload: Int): ByteArray {
     val questionEnd = questionEnd(query)
     val keepQuestion = questionEnd != null && questionEnd <= maxPayload
     val size = if (keepQuestion) questionEnd else DNS_HEADER
