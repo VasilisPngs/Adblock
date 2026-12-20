@@ -18,14 +18,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.Easing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
@@ -173,14 +165,6 @@ private val OptionHeight = 56.dp
 private val TvOverscanHorizontal = 48.dp
 private val TvOverscanVertical = 27.dp
 private val InlineProgressSize = 24.dp
-private const val PREDICTIVE_BACK_EXIT_SCALE = 0.9f
-private const val PREDICTIVE_BACK_ENTER_SCALE = 1.1f
-private const val PREDICTIVE_BACK_FADE_THRESHOLD = 0.35f
-private val PredictiveBackEasing = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
-private val PredictiveBackExitFade = Easing { (PredictiveBackEasing.transform(it) / PREDICTIVE_BACK_FADE_THRESHOLD).coerceAtMost(1f) }
-private val PredictiveBackEnterFade = Easing {
-    ((PredictiveBackEasing.transform(it) - PREDICTIVE_BACK_FADE_THRESHOLD) / (1f - PREDICTIVE_BACK_FADE_THRESHOLD)).coerceAtLeast(0f)
-}
 private val DialogBlurRadius = 15.dp
 private const val BLURRED_SCRIM_ALPHA = 0.2f
 
@@ -497,11 +481,12 @@ internal fun DnsScreen(
                 }
             }
         }
+        val density = LocalDensity.current
         NavDisplay(
             backStack = backStack,
             transitionSpec = { FadeThroughNavigationTransitions.transform() },
             popTransitionSpec = { FadeThroughNavigationTransitions.transform() },
-            predictivePopTransitionSpec = { predictiveBackTransition() }
+            predictivePopTransformSpec = { backEvent -> FadeThroughNavigationTransitions.predictiveBackTransform(backEvent, density) }
         ) { screen -> NavEntry(screen, content = content) }
     }
 
@@ -911,10 +896,6 @@ private fun dialogProperties() = DialogProperties(
     blurBehindRadius = DialogBlurRadius,
     scrimAlpha = if (LocalWindowInfo.current.isCrossWindowBlurEnabled) BLURRED_SCRIM_ALPHA else ScrimDefaults.color.alpha
 )
-
-private fun predictiveBackTransition() =
-    (fadeIn(tween(easing = PredictiveBackEnterFade)) + scaleIn(tween(easing = PredictiveBackEasing), PREDICTIVE_BACK_ENTER_SCALE))
-        .togetherWith(fadeOut(tween(easing = PredictiveBackExitFade)) + scaleOut(tween(easing = PredictiveBackEasing), PREDICTIVE_BACK_EXIT_SCALE))
 
 private class TopReveal(scope: CoroutineScope, listState: LazyListState, barState: TopAppBarState) {
     val modifier = Modifier.onFocusEvent { state ->

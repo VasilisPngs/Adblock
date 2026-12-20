@@ -9,6 +9,8 @@ import android.service.quicksettings.TileService
 import com.vasilispngs.adblock.MainActivity
 import com.vasilispngs.adblock.R
 import com.vasilispngs.adblock.appContainer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class ProtectionTileService : TileService() {
     override fun onStartListening() {
@@ -22,11 +24,31 @@ class ProtectionTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        val tunnel = appContainer.tunnel
+        if (isLocked) unlockAndRun(::toggle) else toggle()
+    }
+
+    private fun toggle() {
+        val container = appContainer
+        val tunnel = container.tunnel
         when (tunnel.state.value) {
-            TunnelState.Off ->
-                if (VpnService.prepare(this) == null) tunnel.start() else open(Intent(this, MainActivity::class.java))
-            TunnelState.AlwaysOn, TunnelState.Lockdown -> open(Intent(Settings.ACTION_VPN_SETTINGS))
+            TunnelState.Off -> {
+                if (VpnService.prepare(this) != null) {
+                    open(Intent(this, MainActivity::class.java))
+                } else {
+                    container.scope.launch(Dispatchers.Main.immediate) {
+                        val validUrl = dohUrl(container.preferences.currentUrl()) != null
+                        if (tunnel.state.value != TunnelState.Off) return@launch
+                        if (validUrl) {
+                            tunnel.start()
+                        } else {
+                            open(Intent(this@ProtectionTileService, MainActivity::class.java))
+                        }
+                    }
+                }
+            }
+            TunnelState.AlwaysOn, TunnelState.Lockdown -> open(
+                if (tunnel.vpnSettings) Intent(Settings.ACTION_VPN_SETTINGS) else Intent(this, MainActivity::class.java)
+            )
             TunnelState.Connecting, TunnelState.On -> tunnel.stop()
         }
     }

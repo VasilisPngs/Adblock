@@ -11,28 +11,46 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 
 class NetworkMonitor(private val connectivity: ConnectivityManager) {
     val privateDnsServer: Flow<String?> = callbackFlow {
+        var current: Network? = connectivity.activeNetwork
         val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                current = network
+            }
+
             override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                current = network
                 trySend(linkProperties.privateDnsServerName)
             }
 
             override fun onLost(network: Network) {
-                trySend(null)
+                if (current == null || current == network) {
+                    current = null
+                    trySend(null)
+                }
             }
         }
-        trySend(connectivity.getLinkProperties(connectivity.activeNetwork)?.privateDnsServerName)
+        trySend(connectivity.getLinkProperties(current)?.privateDnsServerName)
         connectivity.registerDefaultNetworkCallback(callback)
         awaitClose { connectivity.unregisterNetworkCallback(callback) }
     }.distinctUntilChanged()
 
     val online: Flow<Boolean> = callbackFlow {
+        var current: Network? = connectivity.activeNetwork
         val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                current = network
+            }
+
             override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                current = network
                 trySend(networkCapabilities.hasValidatedInternet())
             }
 
             override fun onLost(network: Network) {
-                trySend(false)
+                if (current == null || current == network) {
+                    current = null
+                    trySend(false)
+                }
             }
         }
         trySend(isOnline())

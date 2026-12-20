@@ -7,7 +7,6 @@ import android.net.VpnService
 import com.vasilispngs.adblock.appContainer
 import com.vasilispngs.adblock.data.consumeSelfUpdate
 import com.vasilispngs.adblock.data.notifyUpdated
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class StartReceiver : BroadcastReceiver() {
@@ -20,7 +19,7 @@ class StartReceiver : BroadcastReceiver() {
                 if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED && context.consumeSelfUpdate()) {
                     context.notifyUpdated()
                 }
-                if (container.preferences.enabled.first() && VpnService.prepare(context) == null) container.tunnel.start()
+                if (container.preferences.isEnabled() && VpnService.prepare(context) == null) container.tunnel.start()
             } finally {
                 result.finish()
             }
