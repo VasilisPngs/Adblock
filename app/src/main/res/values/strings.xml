@@ -29,10 +29,11 @@
     <string name="app_updated">App updated</string>
     <string name="always_on_vpn">Always-on VPN</string>
     <string name="always_on_vpn_description">Turn on in VPN settings to keep protection running.</string>
+    <string name="open_vpn_settings">Open VPN settings</string>
     <string name="server_unreachable">Couldn\'t get an answer from the server</string>
     <string name="server_rejected">The server answered with HTTP %1$d</string>
     <string name="server_not_answering">The server isn\'t answering</string>
-    <string name="server_not_answering_description">Apps lose internet until it answers again. Check the server URL or turn protection off.</string>
+    <string name="server_not_answering_description">Apps lose internet until it answers again. Tap to test again, change the server URL, or turn protection off.</string>
     <string name="server_not_answering_host">%1$s isn\'t answering</string>
     <string name="error_with_code">%1$s (%2$s)</string>
     <string name="error_code_http" translatable="false">HTTP %1$d</string>
