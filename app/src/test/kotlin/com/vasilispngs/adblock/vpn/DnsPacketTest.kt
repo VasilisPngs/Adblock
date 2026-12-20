@@ -374,6 +374,9 @@ class DnsPacketTest {
         return sum
     }
 
+    private fun parseDnsQuery(packet: ByteArray, length: Int): DnsQuery? =
+        (parseInboundPacket(packet, length) as? InboundPacket.UdpDns)?.query
+
     private companion object {
         const val CLIENT_PORT = 41_234
     }

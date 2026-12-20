@@ -326,7 +326,7 @@ class DnsVpnService : VpnService() {
     }
 }
 
-internal fun Notification.Builder.serverStatus(host: String?, failure: DohResult?, resources: Resources): Notification.Builder =
+private fun Notification.Builder.serverStatus(host: String?, failure: DohResult?, resources: Resources): Notification.Builder =
     if (host != null && failure != null) {
         val text = resources.getString(R.string.server_not_answering_host, host).withCode(failure.errorCode(), resources)
         setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))

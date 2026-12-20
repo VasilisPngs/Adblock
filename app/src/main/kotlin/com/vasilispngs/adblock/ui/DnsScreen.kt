@@ -539,7 +539,6 @@ private enum class HomeRow {
     PrivateDns
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun HomeView(
     listState: LazyListState,
@@ -989,7 +988,7 @@ private val TunnelState.labelRes: Int
         TunnelState.On, TunnelState.AlwaysOn, TunnelState.Lockdown -> R.string.protection_on
     }
 
-internal fun DohResult.text(resources: Resources): String =
+private fun DohResult.text(resources: Resources): String =
     if (this is DohResult.Rejected) {
         resources.getString(R.string.server_rejected, status)
     } else {

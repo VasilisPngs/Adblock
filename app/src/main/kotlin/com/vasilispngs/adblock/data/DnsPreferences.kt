@@ -23,8 +23,6 @@ class DnsPreferences(private val store: DataStore<Preferences>) {
 
     val url: Flow<String> = store.data.map { it[URL].orEmpty() }.distinctUntilChanged()
 
-    val enabled: Flow<Boolean> = store.data.map { it[ENABLED] ?: false }.distinctUntilChanged()
-
     suspend fun currentUrl(): String = store.fetchCurrentData()[URL].orEmpty()
 
     suspend fun isEnabled(): Boolean = store.fetchCurrentData()[ENABLED] ?: false
