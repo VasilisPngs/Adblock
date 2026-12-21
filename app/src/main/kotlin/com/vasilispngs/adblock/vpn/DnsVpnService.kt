@@ -60,11 +60,27 @@ class DnsVpnService : VpnService() {
         if (connecting?.isActive == true) {
             if (tunnel != null) publish()
         } else {
-            container.tunnel.setOnline(container.network.isOnline())
+            var wasOnline = container.network.isOnline()
+            container.tunnel.setOnline(wasOnline)
             container.tunnel.update(TunnelState.Connecting)
             connecting = scope.launch {
                 launch {
-                    container.network.online.collect { container.tunnel.setOnline(it) }
+                    container.network.online.collect { online ->
+                        val previous = wasOnline
+                        wasOnline = online
+                        container.tunnel.setOnline(online)
+                        if (previous && !online) {
+                            synchronized(inFlightLock) { inFlight.clear() }
+                            container.doh.cancelAll()
+                        } else if (!previous && online && tunnel != null && container.tunnel.serverFailure.value != null) {
+                            val url = server
+                            if (url.isNotEmpty()) {
+                                container.doh.resolve(url, dohProbeQuery(url)) { result ->
+                                    if (tunnel != null && url == server) container.tunnel.report(result, immediate = true)
+                                }
+                            }
+                        }
+                    }
                 }
                 launch {
                     container.tunnel.serverFailure.collect {
