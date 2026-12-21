@@ -121,7 +121,7 @@ class AccessibilityTest {
                     uiState = state,
                     snackbarHostState = remember { SnackbarHostState() },
                     onEnabledChange = {},
-                    onUrlChange = {},
+                    onUrlChange = { _, _ -> },
                     onPrivateDns = {},
                     onVpnSettings = {},
                     themeMode = ThemeMode.System,

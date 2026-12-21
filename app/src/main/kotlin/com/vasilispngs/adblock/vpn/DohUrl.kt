@@ -28,3 +28,10 @@ internal fun dohRequest(url: String, message: ByteArray): String {
     }
     return url + (if ('?' in url) '&' else '?') + "dns=" + Base64.getUrlEncoder().withoutPadding().encodeToString(wire)
 }
+
+internal fun dohProbeQuery(server: String): ByteArray {
+    val host = URI(server).host.orEmpty()
+    return addressQuery(if (host.isEmpty() || host.startsWith('[')) PROBE_HOST else host)
+}
+
+private const val PROBE_HOST = "example.com"

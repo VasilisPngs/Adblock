@@ -31,6 +31,9 @@ class DnsTunnel(private val context: Context) {
     private val _serverFailure = MutableStateFlow<DohResult?>(null)
     val serverFailure: StateFlow<DohResult?> = _serverFailure.asStateFlow()
 
+    private val reportLock = Any()
+    private var unreachableCount = 0
+
     @Volatile
     private var online = false
 
@@ -65,24 +68,51 @@ class DnsTunnel(private val context: Context) {
 
     internal fun update(state: TunnelState) {
         val previous = _state.getAndUpdate { state }
-        if (state == TunnelState.Connecting) _serverFailure.value = null
+        if (state == TunnelState.Connecting || state == TunnelState.Off) {
+            synchronized(reportLock) {
+                unreachableCount = 0
+                _serverFailure.value = null
+            }
+        }
         if (previous != state) TileService.requestListeningState(context, ComponentName(context, ProtectionTileService::class.java))
     }
 
     internal fun serverChanged() {
-        _serverFailure.value = null
+        synchronized(reportLock) {
+            unreachableCount = 0
+            _serverFailure.value = null
+        }
     }
 
     internal fun setOnline(value: Boolean) {
-        online = value
-        if (!value && _serverFailure.value is DohResult.Unreachable) _serverFailure.value = null
+        synchronized(reportLock) {
+            online = value
+            if (!value) {
+                unreachableCount = 0
+                if (_serverFailure.value is DohResult.Unreachable) _serverFailure.value = null
+            }
+        }
     }
 
-    internal fun report(result: DohResult) {
-        _serverFailure.value = when (result) {
-            is DohResult.Answer -> null
-            is DohResult.Rejected, DohResult.Failed -> result
-            is DohResult.Unreachable -> if (online) result else return
+    internal fun report(result: DohResult, immediate: Boolean = false) {
+        synchronized(reportLock) {
+            when (result) {
+                is DohResult.Answer -> {
+                    unreachableCount = 0
+                    _serverFailure.value = null
+                }
+                is DohResult.Rejected, DohResult.Failed -> {
+                    unreachableCount = 0
+                    _serverFailure.value = result
+                }
+                is DohResult.Unreachable -> {
+                    if (!online) return
+                    unreachableCount++
+                    if (immediate || _serverFailure.value != null || unreachableCount >= UNREACHABLE_THRESHOLD) {
+                        _serverFailure.value = result
+                    }
+                }
+            }
         }
     }
 
@@ -102,4 +132,8 @@ class DnsTunnel(private val context: Context) {
 
     private fun hasActivity(intent: Intent): Boolean =
         context.packageManager.resolveActivity(intent, PackageManager.ResolveInfoFlags.of(0)) != null
+
+    private companion object {
+        const val UNREACHABLE_THRESHOLD = 3
+    }
 }

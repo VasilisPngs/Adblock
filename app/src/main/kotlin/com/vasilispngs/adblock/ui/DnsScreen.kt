@@ -217,9 +217,12 @@ fun DnsScreen(
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) viewModel.connect() else viewModel.cancel()
     }
+    val startTunnel = {
+        VpnService.prepare(context)?.let(consent::launch) ?: viewModel.connect()
+    }
     val activity = LocalActivity.current
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        viewModel.turnOn()
+        startTunnel()
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.checkSelfUpdate() }
@@ -228,7 +231,11 @@ fun DnsScreen(
     if (uiState.readyToConnect) {
         SideEffect(Unit) {
             viewModel.connectRequestHandled()
-            VpnService.prepare(context)?.let(consent::launch) ?: viewModel.connect()
+            if (askForNotifications(context, activity)) {
+                notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                startTunnel()
+            }
         }
     }
 
@@ -250,13 +257,7 @@ fun DnsScreen(
         DnsScreen(
             uiState = uiState,
             snackbarHostState = snackbarHostState,
-            onEnabledChange = { enabled ->
-                when {
-                    !enabled -> viewModel.turnOff()
-                    askForNotifications(context, activity) -> notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    else -> viewModel.turnOn()
-                }
-            },
+            onEnabledChange = { enabled -> if (enabled) viewModel.turnOn() else viewModel.turnOff() },
             onUrlChange = viewModel::setUrl,
             onRetryServer = viewModel::recheckServer,
             onPendingUrlCleared = viewModel::pendingUrlCleared,
@@ -278,7 +279,7 @@ internal fun DnsScreen(
     uiState: DnsUiState,
     snackbarHostState: SnackbarHostState,
     onEnabledChange: (Boolean) -> Unit,
-    onUrlChange: (String) -> Unit,
+    onUrlChange: (String, Boolean) -> Unit,
     onPrivateDns: () -> Unit,
     onVpnSettings: () -> Unit,
     themeMode: ThemeMode,
@@ -294,6 +295,7 @@ internal fun DnsScreen(
     val backStack = rememberSerializable(serializer = serializer()) { NavBackStack<Screen>(Screen.Home) }
     val current = backStack.last()
     var editing by rememberSaveable { mutableStateOf(false) }
+    var enableAfterSave by rememberSaveable { mutableStateOf(false) }
     var themeDialog by rememberSaveable { mutableStateOf(false) }
     val homeListState = rememberLazyListState()
     val settingsListState = rememberLazyListState()
@@ -467,8 +469,18 @@ internal fun DnsScreen(
                                 focus = homeFocus,
                                 contentPadding = contentPadding,
                                 uiState = uiState,
-                                onEnabledChange = { enabled -> if (enabled && uiState.url.isEmpty()) editing = true else onEnabledChange(enabled) },
-                                onUrl = { editing = true },
+                                onEnabledChange = { enabled ->
+                                    if (enabled && uiState.url.isEmpty()) {
+                                        enableAfterSave = true
+                                        editing = true
+                                    } else {
+                                        onEnabledChange(enabled)
+                                    }
+                                },
+                                onUrl = {
+                                    enableAfterSave = false
+                                    editing = true
+                                },
                                 onRetryServer = onRetryServer,
                                 onPrivateDns = onPrivateDns,
                                 onVpnSettings = onVpnSettings,
@@ -516,12 +528,15 @@ internal fun DnsScreen(
                 current = dialogUrl,
                 onDismiss = {
                     editing = false
+                    enableAfterSave = false
                     if (proposedUrl != null) onPendingUrlCleared()
                 },
                 onSave = { url ->
+                    val connect = enableAfterSave && proposedUrl == null
                     editing = false
+                    enableAfterSave = false
                     if (proposedUrl != null) onPendingUrlCleared()
-                    onUrlChange(url)
+                    onUrlChange(url, connect)
                 }
             )
         }

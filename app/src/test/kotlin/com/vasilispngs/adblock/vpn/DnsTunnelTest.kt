@@ -25,17 +25,33 @@ class DnsTunnelTest {
     }
 
     @Test
-    fun `reports unreachable only while the device has validated internet`() {
+    fun `reports unreachable only after repeated failures while online`() {
         tunnel.setOnline(false)
-        tunnel.report(UNREACHABLE)
+        repeat(3) { tunnel.report(UNREACHABLE) }
         assertNull(tunnel.serverFailure.value)
 
         tunnel.setOnline(true)
+        tunnel.report(UNREACHABLE)
+        tunnel.report(UNREACHABLE)
+        assertNull(tunnel.serverFailure.value)
+
+        tunnel.report(DohResult.Answer(ByteArray(12)))
+        tunnel.report(UNREACHABLE)
+        tunnel.report(UNREACHABLE)
+        assertNull(tunnel.serverFailure.value)
+
         tunnel.report(UNREACHABLE)
         assertEquals(UNREACHABLE, tunnel.serverFailure.value)
 
         tunnel.setOnline(false)
         assertNull(tunnel.serverFailure.value)
+    }
+
+    @Test
+    fun `reports immediate unreachable probe failure while online`() {
+        tunnel.setOnline(true)
+        tunnel.report(UNREACHABLE, immediate = true)
+        assertEquals(UNREACHABLE, tunnel.serverFailure.value)
     }
 
     @Test

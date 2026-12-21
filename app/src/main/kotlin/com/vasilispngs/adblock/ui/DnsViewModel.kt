@@ -15,7 +15,7 @@ import com.vasilispngs.adblock.data.ThemeMode
 import com.vasilispngs.adblock.vpn.DnsTunnel
 import com.vasilispngs.adblock.vpn.DohResult
 import com.vasilispngs.adblock.vpn.TunnelState
-import com.vasilispngs.adblock.vpn.addressQuery
+import com.vasilispngs.adblock.vpn.dohProbeQuery
 import com.vasilispngs.adblock.vpn.dohUrl
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -27,10 +27,8 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.net.URI
 
 private const val STOP_TIMEOUT_MILLIS = 5_000L
-private const val PROBE_HOST = "example.com"
 private val Running = setOf(TunnelState.On, TunnelState.AlwaysOn, TunnelState.Lockdown)
 
 data class DnsUiState(
@@ -116,7 +114,7 @@ class DnsViewModel(
         request.update { it.copy(pendingUrl = null) }
     }
 
-    fun setUrl(value: String) {
+    fun setUrl(value: String, connect: Boolean = false) {
         val normalized = dohUrl(value) ?: return
         val id = ++urlCheckId
         urlCheck?.cancel()
@@ -128,6 +126,9 @@ class DnsViewModel(
                     serverCheck?.cancel()
                     request.update { it.copy(checkingServer = false) }
                     preferences.setUrl(normalized)
+                    if (connect && tunnel.state.value == TunnelState.Off) {
+                        request.update { it.copy(starting = true, readyToConnect = true) }
+                    }
                 } else {
                     request.update { it.copy(failure = result) }
                 }
@@ -147,7 +148,7 @@ class DnsViewModel(
             try {
                 val result = ask(server)
                 if (tunnel.state.value in Running && dohUrl(preferences.currentUrl()) == server) {
-                    tunnel.report(result)
+                    tunnel.report(result, immediate = true)
                 }
             } finally {
                 if (serverCheckId == id) request.update { it.copy(checkingServer = false) }
@@ -211,10 +212,7 @@ class DnsViewModel(
 
     fun updateConfirmationShown(intent: Intent) = selfUpdater.confirmationShown(intent)
 
-    private suspend fun ask(server: String): DohResult {
-        val host = URI(server).host
-        return resolve(server, addressQuery(if (host.startsWith('[')) PROBE_HOST else host))
-    }
+    private suspend fun ask(server: String): DohResult = resolve(server, dohProbeQuery(server))
 
     companion object {
         val Factory = viewModelFactory {
