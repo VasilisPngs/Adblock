@@ -66,6 +66,14 @@ jobs:
           :baselineprofile:packageNonMinifiedRelease
           -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
 
+      - name: Upload screenshots
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: app/build/outputs/managed_device_android_test_additional_output/debug/pixel10Api37/*.png
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Prepare managed device cache
         if: steps.gmd-cache.outputs.cache-hit != 'true'
         run: find "$HOME/.android/avd/gradle-managed" -name '*.lock' -delete
