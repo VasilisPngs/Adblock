@@ -10,17 +10,17 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: Release
+  verify:
+    name: Lint, unit and accessibility tests
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
@@ -35,6 +35,106 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
+      - name: Resolve managed device cache key
+        id: gmd
+        run: |
+          echo "agp=$(grep -oP '^agp = "\K[^"]+' gradle/libs.versions.toml)" >> "$GITHUB_OUTPUT"
+          echo "sdk=$(grep -oP 'sdkVersion\s*=\s*\K\d+' baselineprofile/build.gradle.kts)" >> "$GITHUB_OUTPUT"
+          echo "android_home=$ANDROID_HOME" >> "$GITHUB_OUTPUT"
+          rm -rf "$ANDROID_HOME/emulator"
+
+      - name: Restore managed device
+        id: gmd-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ${{ steps.gmd.outputs.android_home }}/emulator
+            ${{ steps.gmd.outputs.android_home }}/system-images/android-${{ steps.gmd.outputs.sdk }}.0/google_apis_ps16k
+            ~/.android/avd/gradle-managed
+          key: gmd-v1-agp-${{ steps.gmd.outputs.agp }}-${{ hashFiles('baselineprofile/build.gradle.kts') }}
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Lint, test and check accessibility
+        timeout-minutes: 30
+        run: >-
+          ./gradlew :app:lintRelease :app:testDebugUnitTest :app:pixel10Api37DebugAndroidTest
+          :baselineprofile:packageNonMinifiedRelease
+          -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
+
+      - name: Prepare managed device cache
+        if: steps.gmd-cache.outputs.cache-hit != 'true'
+        run: find "$HOME/.android/avd/gradle-managed" -name '*.lock' -delete
+
+      - name: Save managed device
+        if: steps.gmd-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ${{ steps.gmd.outputs.android_home }}/emulator
+            ${{ steps.gmd.outputs.android_home }}/system-images/android-${{ steps.gmd.outputs.sdk }}.0/google_apis_ps16k
+            ~/.android/avd/gradle-managed
+          key: ${{ steps.gmd-cache.outputs.cache-primary-key }}
+
+      - name: Show test results
+        if: failure()
+        run: |
+          find . -path '*/build/test-results/testDebugUnitTest/*' -name '*.xml' -exec cat {} +
+          find . -path '*/build/outputs/androidTest-results/*' -name '*.xml' -exec cat {} +
+          find . -path '*/build/*' -name 'logcat-*.txt' -exec tail -n 200 {} +
+
+  baseline:
+    name: Baseline Profile (${{ matrix.test }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        test:
+          - startup
+          - screens
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '27'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: true
+
+      - name: Resolve managed device cache key
+        id: gmd
+        run: |
+          echo "agp=$(grep -oP '^agp = "\K[^"]+' gradle/libs.versions.toml)" >> "$GITHUB_OUTPUT"
+          echo "sdk=$(grep -oP 'sdkVersion\s*=\s*\K\d+' baselineprofile/build.gradle.kts)" >> "$GITHUB_OUTPUT"
+          echo "android_home=$ANDROID_HOME" >> "$GITHUB_OUTPUT"
+          rm -rf "$ANDROID_HOME/emulator"
+
+      - name: Restore managed device
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ${{ steps.gmd.outputs.android_home }}/emulator
+            ${{ steps.gmd.outputs.android_home }}/system-images/android-${{ steps.gmd.outputs.sdk }}.0/google_apis_ps16k
+            ~/.android/avd/gradle-managed
+          key: gmd-v1-agp-${{ steps.gmd.outputs.agp }}-${{ hashFiles('baselineprofile/build.gradle.kts') }}
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
       - name: Prepare release keystore
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -45,36 +145,89 @@ jobs:
             -k "$ANDROID_KEYSTORE_PASSWORD"
           test -s release.keystore
 
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      - name: Lint and test
-        run: ./gradlew :app:lintRelease :app:testDebugUnitTest
-
-      - name: Check accessibility on a device
-        timeout-minutes: 20
-        run: >-
-          ./gradlew :app:pixel10Api37DebugAndroidTest
-          -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
-
-      - name: Generate Baseline Profile and build release APK
+      - name: Generate Baseline Profile
         timeout-minutes: 25
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: >-
-          ./gradlew :app:generateReleaseBaselineProfile :app:assembleRelease
+          ./gradlew :app:generateReleaseBaselineProfile
           -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
+          -Pandroid.testInstrumentationRunnerArguments.class=com.vasilispngs.adblock.baselineprofile.BaselineProfileGenerator#${{ matrix.test }}
+
+      - name: Stage Baseline Profile
+        run: |
+          mv app/src/release/generated/baselineProfiles/baseline-prof.txt \
+            "app/src/release/generated/baselineProfiles/baseline-prof-${{ matrix.test }}.txt"
+
+      - name: Upload Baseline Profile
+        uses: actions/upload-artifact@v7
+        with:
+          name: baseline-profile-${{ matrix.test }}
+          path: app/src/release/generated/baselineProfiles
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Show test results
         if: failure()
         run: |
-          find . -path '*/build/test-results/testDebugUnitTest/*' -name '*.xml' -exec cat {} +
           find . -path '*/build/outputs/androidTest-results/*' -name '*.xml' -exec cat {} +
           find . -path '*/build/*' -name 'logcat-*.txt' -exec tail -n 200 {} +
+
+  publish:
+    name: Build and publish release
+    needs: [verify, baseline]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '27'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: true
+
+      - name: Download Baseline Profiles
+        uses: actions/download-artifact@v8
+        with:
+          pattern: baseline-profile-*
+          merge-multiple: true
+          path: app/src/release/generated/baselineProfiles
+
+      - name: Verify Baseline Profiles
+        run: |
+          test -s app/src/release/generated/baselineProfiles/startup-prof.txt
+          test -s app/src/release/generated/baselineProfiles/baseline-prof-startup.txt
+          test -s app/src/release/generated/baselineProfiles/baseline-prof-screens.txt
+
+      - name: Prepare release keystore
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          openssl enc -d -aes-256-cbc -pbkdf2 \
+            -in release.keystore.enc \
+            -out release.keystore \
+            -k "$ANDROID_KEYSTORE_PASSWORD"
+          test -s release.keystore
+
+      - name: Build release APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: ./gradlew :app:assembleRelease -x :app:lintVitalRelease
+
+      - name: Check Baseline Profile in the APK
+        run: unzip -l app/build/outputs/apk/release/app-release.apk "assets/dexopt/baseline.prof" > /dev/null
 
       - name: Publish release
         env:
