@@ -1,6 +1,7 @@
 package com.vasilispngs.adblock.ui
 
 import android.graphics.Bitmap
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.material3.SnackbarHostState
@@ -129,6 +130,7 @@ class AccessibilityTest {
         )
         check(dir.exists() || dir.mkdirs())
         compose.waitForIdle()
+        SystemClock.sleep(100)
         val bitmap = instrumentation.uiAutomation.takeScreenshot() ?: return
         try {
             check(File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) })
