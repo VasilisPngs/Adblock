@@ -1,5 +1,6 @@
 package com.vasilispngs.adblock.ui
 
+import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.material3.SnackbarHostState
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
+import androidx.test.platform.app.InstrumentationRegistry
 import com.vasilispngs.adblock.R
 import com.vasilispngs.adblock.data.SelfUpdate
 import com.vasilispngs.adblock.data.ThemeMode
@@ -22,6 +24,7 @@ import com.vasilispngs.adblock.vpn.TunnelState
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import java.io.File
 
 class AccessibilityTest {
     @get:Rule
@@ -35,16 +38,17 @@ class AccessibilityTest {
     }
 
     @Test
-    fun off() = check(DnsUiState(url = SERVER))
+    fun off() = check("off", DnsUiState(url = SERVER))
 
     @Test
-    fun withoutServer() = check(DnsUiState())
+    fun withoutServer() = check("without_server", DnsUiState())
 
     @Test
-    fun connecting() = check(DnsUiState(url = SERVER, tunnel = TunnelState.Connecting))
+    fun connecting() = check("connecting", DnsUiState(url = SERVER, tunnel = TunnelState.Connecting))
 
     @Test
     fun on() = check(
+        "on",
         DnsUiState(
             url = SERVER,
             tunnel = TunnelState.On,
@@ -56,6 +60,7 @@ class AccessibilityTest {
 
     @Test
     fun backgroundRestricted() = check(
+        "background_restricted",
         DnsUiState(
             url = SERVER,
             tunnel = TunnelState.AlwaysOn,
@@ -64,26 +69,26 @@ class AccessibilityTest {
     )
 
     @Test
-    fun alwaysOn() = check(DnsUiState(url = SERVER, tunnel = TunnelState.AlwaysOn))
+    fun alwaysOn() = check("always_on", DnsUiState(url = SERVER, tunnel = TunnelState.AlwaysOn))
 
     @Test
-    fun lockdown() = check(DnsUiState(url = SERVER, tunnel = TunnelState.Lockdown, vpnSettings = true))
+    fun lockdown() = check("lockdown", DnsUiState(url = SERVER, tunnel = TunnelState.Lockdown, vpnSettings = true))
 
     @Test
-    fun serverNotAnswering() = check(DnsUiState(url = SERVER, tunnel = TunnelState.On, serverFailure = DohResult.Rejected(503)))
+    fun serverNotAnswering() = check("server_not_answering", DnsUiState(url = SERVER, tunnel = TunnelState.On, serverFailure = DohResult.Rejected(503)))
 
     @Test
-    fun recheckingServer() = check(DnsUiState(url = SERVER, tunnel = TunnelState.On, serverFailure = DohResult.Rejected(503), checkingServer = true))
+    fun recheckingServer() = check("rechecking_server", DnsUiState(url = SERVER, tunnel = TunnelState.On, serverFailure = DohResult.Rejected(503), checkingServer = true))
 
     @Test
-    fun checkingServerUrl() = check(DnsUiState(url = SERVER, tunnel = TunnelState.On, checkingUrl = true))
+    fun checkingServerUrl() = check("checking_server_url", DnsUiState(url = SERVER, tunnel = TunnelState.On, checkingUrl = true))
 
     @Test
     fun serverUrl() {
         show(DnsUiState(url = SERVER), SelfUpdate.Idle)
 
         compose.onNodeWithText(string(R.string.server_url)).performClick()
-        checkLightAndDark()
+        checkLightAndDark("server_url")
     }
 
     @Test
@@ -91,27 +96,45 @@ class AccessibilityTest {
         show(DnsUiState(url = SERVER), SelfUpdate.Idle)
 
         compose.onNodeWithText(string(R.string.settings)).performClick()
-        checkLightAndDark()
+        checkLightAndDark("settings")
         compose.onNodeWithText(string(R.string.theme)).performClick()
-        checkLightAndDark()
+        checkLightAndDark("settings_theme")
     }
 
     @Test
     fun appUpdateAvailable() {
         show(DnsUiState(url = SERVER), SelfUpdate.Available)
-        checkLightAndDark()
+        checkLightAndDark("app_update_available")
     }
 
-    private fun check(state: DnsUiState) {
+    private fun check(name: String, state: DnsUiState) {
         show(state, SelfUpdate.Idle)
-        checkLightAndDark()
+        checkLightAndDark(name)
     }
 
-    private fun checkLightAndDark() {
+    private fun checkLightAndDark(name: String) {
         dark = false
         compose.onRoot().tryPerformAccessibilityChecks()
+        screenshot("${name}_light")
         dark = true
         compose.onRoot().tryPerformAccessibilityChecks()
+        screenshot("${name}_dark")
+    }
+
+    private fun screenshot(name: String) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val dir = File(
+            InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
+                ?: "/sdcard/Android/media/${instrumentation.targetContext.packageName}/additional_test_output"
+        )
+        check(dir.exists() || dir.mkdirs())
+        compose.waitForIdle()
+        val bitmap = instrumentation.uiAutomation.takeScreenshot() ?: return
+        try {
+            check(File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) })
+        } finally {
+            bitmap.recycle()
+        }
     }
 
     private fun show(state: DnsUiState, selfUpdate: SelfUpdate) {
