@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.add
@@ -39,19 +38,16 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.onConsumedWindowInsetsChanged
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -89,7 +85,6 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.material3.rememberTopAppBarState
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -103,9 +98,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -166,10 +159,8 @@ private val WideMargin = 24.dp
 private val MaxListWidth = WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND.dp
 private val SmallSpacing = 8.dp
 private val HeaderSpacing = 20.dp
-private val OptionHeight = 56.dp
 private val TvOverscanHorizontal = 48.dp
 private val TvOverscanVertical = 27.dp
-private val InlineProgressSize = 24.dp
 private val DialogBlurRadius = 15.dp
 private const val BLURRED_SCRIM_ALPHA = 0.2f
 
@@ -412,8 +403,7 @@ internal fun DnsScreen(
             }
         },
         modifier = modifier.windowInsetsPadding(overscan.only(WindowInsetsSides.Start)),
-        navigationSuiteType = navigationSuiteType,
-        navigationItemVerticalArrangement = Arrangement.Center
+        navigationSuiteType = navigationSuiteType
     ) {
         val content: @Composable (Screen) -> Unit = { screen ->
             val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(
@@ -778,7 +768,7 @@ private fun rememberTrailingSpinner(visible: Boolean): (@Composable () -> Unit)?
             enter = fadeIn(fade),
             exit = fadeOut(fade)
         ) {
-            LoadingIndicator(modifier = Modifier.size(InlineProgressSize))
+            LoadingIndicator()
         }
     }
 }
@@ -904,29 +894,21 @@ private fun ThemeDialog(
         },
         title = { Text(text = stringResource(R.string.theme)) },
         text = {
-            val optionShape = MaterialTheme.shapes.large
-            Column(modifier = Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
-                ThemeMode.entries.forEach { mode ->
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()).selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
+            ) {
+                ThemeMode.entries.forEachIndexed { index, mode ->
                     val selected = mode == current
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(if (selected) Modifier.focusRequester(focus) else Modifier)
-                            .height(OptionHeight)
-                            .clip(optionShape)
-                            .selectable(
-                                selected = selected,
-                                interactionSource = null,
-                                indication = ripple(focusRingShape = optionShape),
-                                role = Role.RadioButton,
-                                onClick = { onSelect(mode) }
-                            )
-                            .padding(horizontal = SmallSpacing),
-                        horizontalArrangement = Arrangement.spacedBy(ContentMargin),
-                        verticalAlignment = Alignment.CenterVertically
+                    SegmentedListItem(
+                        selected = selected,
+                        onClick = { onSelect(mode) },
+                        shapes = ListItemDefaults.segmentedShapes(index, ThemeMode.entries.size),
+                        colors = listItemColors(),
+                        modifier = if (selected) Modifier.focusRequester(focus) else Modifier,
+                        leadingContent = { RadioButton(selected = selected, onClick = null) }
                     ) {
-                        RadioButton(selected = selected, onClick = null)
-                        Text(text = stringResource(mode.labelRes), style = MaterialTheme.typography.bodyLarge)
+                        Text(text = stringResource(mode.labelRes))
                     }
                 }
             }
@@ -939,7 +921,7 @@ private fun ThemeDialog(
 private fun SectionHeader(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
-        style = MaterialTheme.typography.labelLargeEmphasized,
+        style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.primary,
         modifier = modifier
             .padding(start = ContentMargin, top = HeaderSpacing, end = ContentMargin, bottom = SmallSpacing)
