@@ -50,6 +50,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -63,6 +64,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
@@ -79,7 +81,6 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldLabelPosition
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarState
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
@@ -411,8 +412,7 @@ internal fun DnsScreen(
         navigationSuiteType = navigationSuiteType
     ) {
         val content: @Composable (Screen) -> Unit = { screen ->
-            val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(
-                scrollableState = if (screen == Screen.Home) homeListState else settingsListState,
+            val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(
                 state = if (screen == Screen.Home) homeBarState else settingsBarState
             )
             val contentInsets = ScaffoldDefaults.contentWindowInsets.add(overscan.only(WindowInsetsSides.Bottom + WindowInsetsSides.End))
@@ -423,12 +423,14 @@ internal fun DnsScreen(
                 val insets = contentInsets.exclude(consumedInsets).asPaddingValues()
                 val safeWidth = maxWidth - insets.calculateStartPadding(layoutDirection) - insets.calculateEndPadding(layoutDirection)
                 val sideMargin = ((safeWidth - MaxListWidth) / 2).coerceAtLeast(margin)
+                val barSidePadding = (sideMargin - CompactMargin).coerceAtLeast(0.dp)
                 Scaffold(
                     topBar = {
-                        TopAppBar(
+                        MediumFlexibleTopAppBar(
                             title = { Text(text = stringResource(TopLevelItems.getValue(screen).titleRes), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            windowInsets = TopAppBarDefaults.windowInsets.add(overscan.only(WindowInsetsSides.Top + WindowInsetsSides.End)),
-                            contentPadding = PaddingValues(horizontal = sideMargin - CompactMargin),
+                            windowInsets = TopAppBarDefaults.windowInsets
+                                .add(overscan.only(WindowInsetsSides.Top + WindowInsetsSides.End))
+                                .add(WindowInsets(left = barSidePadding, right = barSidePadding)),
                             scrollBehavior = scrollBehavior
                         )
                     },
@@ -536,7 +538,6 @@ internal fun DnsScreen(
 }
 
 private enum class HomeRow {
-    Dns,
     Url,
     ServerFailure,
     AlwaysOn,
@@ -568,8 +569,23 @@ private fun HomeView(
     val reveal = rememberTopReveal(listState, barState)
     val on = uiState.tunnel != TunnelState.Off
     val lockdown = uiState.tunnel == TunnelState.Lockdown
+    val mainSwitchShapes = ListItemDefaults.shapes(
+        shape = CircleShape,
+        selectedShape = CircleShape,
+        pressedShape = MaterialTheme.shapes.large,
+        focusedShape = CircleShape,
+        hoveredShape = CircleShape
+    )
+    val mainSwitchColors = ListItemDefaults.colors(
+        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        trailingContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        disabledContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+        selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        selectedTrailingContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+    )
     val rows = buildList {
-        add(HomeRow.Dns)
         add(HomeRow.Url)
         if (uiState.serverFailure != null) add(HomeRow.ServerFailure)
         if (uiState.vpnSettings && uiState.tunnel == TunnelState.On) add(HomeRow.AlwaysOn)
@@ -591,69 +607,70 @@ private fun HomeView(
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
     ) {
+        item(key = "dns") {
+            val title = @Composable { Text(text = stringResource(uiState.tunnel.labelRes)) }
+            val animated = Modifier
+                .padding(bottom = ContentMargin - ListItemDefaults.SegmentedGap)
+                .animateItem(fade, placement, fade)
+            if (uiState.tunnel == TunnelState.AlwaysOn || lockdown) {
+                val lockedColors = mainSwitchColors.copy(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    trailingContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                val lockedSwitch = @Composable {
+                    Switch(
+                        checked = true,
+                        onCheckedChange = null,
+                        enabled = false,
+                        thumbContent = { SwitchThumb(checked = true) }
+                    )
+                }
+                if (uiState.vpnSettings) {
+                    val openVpnSettings = stringResource(R.string.open_vpn_settings)
+                    SegmentedListItem(
+                        onClick = onVpnSettings,
+                        modifier = reveal.modifier
+                            .then(animated)
+                            .semantics { onClick(label = openVpnSettings, action = null) },
+                        shapes = mainSwitchShapes,
+                        colors = lockedColors,
+                        trailingContent = lockedSwitch,
+                        content = title
+                    )
+                } else {
+                    SegmentedListItem(
+                        modifier = reveal.modifier.then(animated),
+                        shapes = mainSwitchShapes,
+                        colors = lockedColors,
+                        trailingContent = lockedSwitch,
+                        content = title
+                    )
+                }
+            } else {
+                SegmentedListItem(
+                    checked = on,
+                    onCheckedChange = onEnabledChange,
+                    modifier = reveal.modifier
+                        .then(animated)
+                        .semantics { role = Role.Switch },
+                    shapes = mainSwitchShapes,
+                    colors = mainSwitchColors,
+                    trailingContent = {
+                        Switch(
+                            checked = on,
+                            onCheckedChange = null,
+                            thumbContent = { SwitchThumb(checked = on) }
+                        )
+                    },
+                    content = title
+                )
+            }
+        }
         itemsIndexed(rows, key = { _, row -> row.name }) { index, row ->
             val shapes = ListItemDefaults.segmentedShapes(index, rows.size)
             val animated = Modifier.animateItem(fade, placement, fade)
             when (row) {
-                HomeRow.Dns -> {
-                    val title = @Composable { Text(text = stringResource(uiState.tunnel.labelRes)) }
-                    if (uiState.tunnel == TunnelState.AlwaysOn || lockdown) {
-                        val base = listItemColors()
-                        val lockedColors = base.copy(
-                            containerColor = base.selectedContainerColor,
-                            contentColor = base.selectedContentColor,
-                            trailingContentColor = base.selectedTrailingContentColor
-                        )
-                        val lockedSwitch = @Composable {
-                            Switch(
-                                checked = true,
-                                onCheckedChange = null,
-                                enabled = false,
-                                thumbContent = { SwitchThumb(checked = true) }
-                            )
-                        }
-                        if (uiState.vpnSettings) {
-                            val openVpnSettings = stringResource(R.string.open_vpn_settings)
-                            SegmentedListItem(
-                                onClick = onVpnSettings,
-                                modifier = reveal.modifier
-                                    .then(animated)
-                                    .semantics { onClick(label = openVpnSettings, action = null) },
-                                shapes = shapes,
-                                colors = lockedColors,
-                                trailingContent = lockedSwitch,
-                                content = title
-                            )
-                        } else {
-                            SegmentedListItem(
-                                modifier = reveal.modifier.then(animated),
-                                shapes = shapes,
-                                colors = lockedColors,
-                                trailingContent = lockedSwitch,
-                                content = title
-                            )
-                        }
-                    } else {
-                        SegmentedListItem(
-                            checked = on,
-                            onCheckedChange = onEnabledChange,
-                            modifier = reveal.modifier
-                                .then(animated)
-                                .semantics { role = Role.Switch },
-                            shapes = shapes,
-                            colors = listItemColors(),
-                            trailingContent = {
-                                Switch(
-                                    checked = on,
-                                    onCheckedChange = null,
-                                    thumbContent = { SwitchThumb(checked = on) }
-                                )
-                            },
-                            content = title
-                        )
-                    }
-                }
-
                 HomeRow.Url -> {
                     SegmentedListItem(
                         onClick = onUrl,
@@ -981,6 +998,7 @@ private fun rememberTopReveal(listState: LazyListState, barState: TopAppBarState
 private fun CoroutineScope.reveal(listState: LazyListState, barState: TopAppBarState) {
     launch {
         listState.animateScrollToItem(0)
+        barState.heightOffset = 0f
         barState.contentOffset = 0f
     }
 }
