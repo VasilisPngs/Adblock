@@ -51,10 +51,16 @@ internal fun dnsAnswer(query: ByteArray, response: ByteArray): DohResult =
     }
 
 class DohClient(
-    private val engine: HttpEngine,
     private val timeoutMillis: Long = REQUEST_TIMEOUT_MILLIS,
-    private val maxInFlight: Int = MAX_IN_FLIGHT
+    private val maxInFlight: Int = MAX_IN_FLIGHT,
+    private val engine: () -> HttpEngine
 ) {
+    constructor(
+        engine: HttpEngine,
+        timeoutMillis: Long = REQUEST_TIMEOUT_MILLIS,
+        maxInFlight: Int = MAX_IN_FLIGHT
+    ) : this(timeoutMillis, maxInFlight, { engine })
+
     private val executor = Executors.newSingleThreadScheduledExecutor()
     private val active = Collections.newSetFromMap(ConcurrentHashMap<Call, Boolean>())
     private val inFlight = AtomicInteger(0)
@@ -87,7 +93,7 @@ class DohClient(
     }
 
     private fun buildRequest(requestUrl: String, callback: UrlRequest.Callback): UrlRequest =
-        engine.newUrlRequestBuilder(requestUrl, executor, callback)
+        engine().newUrlRequestBuilder(requestUrl, executor, callback)
             .addHeader("Accept", DNS_MESSAGE)
             .setPriority(UrlRequest.REQUEST_PRIORITY_HIGHEST)
             .build()
@@ -140,7 +146,14 @@ class DohClient(
 
         fun launch() {
             try {
-                start()
+                executor.execute {
+                    if (synchronized(lock) { finished }) return@execute
+                    try {
+                        start()
+                    } catch (exception: Exception) {
+                        if (cancelCall()) onResult(DohResult.Unreachable(exception.errorCode()))
+                    }
+                }
             } catch (exception: Exception) {
                 if (cancelCall()) onResult(DohResult.Unreachable(exception.errorCode()))
             }

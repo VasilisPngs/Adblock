@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -96,7 +97,7 @@ class AccessibilityTest {
     fun settings() {
         show(DnsUiState(url = SERVER), SelfUpdate.Idle)
 
-        compose.onNodeWithText(string(R.string.settings)).performClick()
+        compose.onNodeWithContentDescription(string(R.string.settings)).performClick()
         checkLightAndDark("settings")
         compose.onNodeWithText(string(R.string.theme)).performClick()
         checkLightAndDark("settings_theme")

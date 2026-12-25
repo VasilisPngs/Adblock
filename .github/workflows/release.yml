@@ -235,7 +235,9 @@ jobs:
         run: ./gradlew :app:assembleRelease -x :app:lintVitalRelease
 
       - name: Check Baseline Profile in the APK
-        run: unzip -l app/build/outputs/apk/release/app-release.apk "assets/dexopt/baseline.prof" > /dev/null
+        run: |
+          unzip -l app/build/outputs/apk/release/app-release.apk "assets/dexopt/baseline.prof" > /dev/null
+          unzip -l app/build/outputs/apk/release/app-release.apk "assets/dexopt/baseline.profm" > /dev/null
 
       - name: Publish release
         env:

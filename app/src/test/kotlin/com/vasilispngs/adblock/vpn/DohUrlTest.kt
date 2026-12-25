@@ -22,6 +22,21 @@ class DohUrlTest {
     }
 
     @Test
+    fun `normalizes uppercase https scheme`() {
+        assertEquals(
+            "https://dns.example/dns-query",
+            dohUrl("HTTPS://dns.example/dns-query")
+        )
+    }
+
+    @Test
+    fun `probes example domain for IPv4 and IPv6 literal servers`() {
+        val expected = addressQuery("example.com")
+        assertEquals(expected.toList(), dohProbeQuery("https://1.1.1.1/dns-query").toList())
+        assertEquals(expected.toList(), dohProbeQuery("https://[2606:4700:4700::1111]/dns-query").toList())
+    }
+
+    @Test
     fun `rejects anything that is not an https endpoint`() {
         listOf(
             "",
