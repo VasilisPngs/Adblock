@@ -13,7 +13,7 @@ cd "$(dirname "$0")/../.."
 exec 9>/tmp/android-toolchain.lock
 flock 9
 
-jdk_feature=$(grep -oP "java-version: '\K[0-9]+" .github/workflows/release.yml)
+jdk_feature=$(grep -oP "java-version: '\K[0-9]+" .github/workflows/release.yml | head -n 1)
 java_home=$HOME/.local/jdk$jdk_feature
 android_home=$HOME/.local/android-sdk
 android_cli=$HOME/.local/bin/android
@@ -21,7 +21,7 @@ compile_sdk=$(sed -n '/compileSdk {/,/^    }/p' app/build.gradle.kts)
 api=$(grep -oP 'release\(\K[0-9]+' <<<"$compile_sdk")
 minor=$(grep -oP 'minorApiLevel = \K[0-9]+' <<<"$compile_sdk" || true)
 platform=android-$api${minor:+.$minor}
-skills="adaptive agp-9-upgrade android-cli android-intent-security android-jni-security android-permissions-security android-profiler anr-audit-and-fix edge-to-edge jetpack-compose-performance navigation-3 navigation-event r8-analyzer testing-setup"
+skills="adaptive android-cli android-intent-security android-permissions-security android-profiler anr-audit-and-fix edge-to-edge jetpack-compose-performance navigation-3 navigation-event r8-analyzer testing-setup"
 
 if [ "$(uname -m)" = "aarch64" ]; then
   jdk_arch=aarch64
@@ -41,7 +41,7 @@ update_android_cli() {
 
 if [ ! -x "$java_home/bin/java" ]; then
   mkdir -p "$java_home"
-  curl -fsSL "https://api.adoptium.net/v3/binary/latest/$jdk_feature/ga/linux/$jdk_arch/jdk/hotspot/normal/eclipse" | tar -xz -C "$java_home" --strip-components=1
+  curl -fsSL "https://corretto.aws/downloads/latest/amazon-corretto-$jdk_feature-$jdk_arch-linux-jdk.tar.gz" | tar -xz -C "$java_home" --strip-components=1
 fi
 
 if [ ! -x "$android_cli" ]; then

@@ -37,11 +37,9 @@ import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
-import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.onConsumedWindowInsetsChanged
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -361,11 +359,10 @@ internal fun DnsScreen(
             state = if (screen == Screen.Home) homeBarState else settingsBarState
         )
         val contentInsets = ScaffoldDefaults.contentWindowInsets.add(overscan.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-        var consumedInsets by remember { mutableStateOf(WindowInsets(0)) }
         var snackbarHeight by remember { mutableIntStateOf(0) }
-        BoxWithConstraints(modifier = Modifier.onConsumedWindowInsetsChanged { consumedInsets = it }) {
+        BoxWithConstraints {
             val layoutDirection = LocalLayoutDirection.current
-            val insets = contentInsets.exclude(consumedInsets).asPaddingValues()
+            val insets = contentInsets.asPaddingValues()
             val safeWidth = maxWidth - insets.calculateStartPadding(layoutDirection) - insets.calculateEndPadding(layoutDirection)
             val sideMargin = ((safeWidth - MaxListWidth) / 2).coerceAtLeast(margin)
             val barSidePadding = (sideMargin - CompactMargin).coerceAtLeast(0.dp)
@@ -389,7 +386,7 @@ internal fun DnsScreen(
                         actions = {
                             if (screen == Screen.Home) {
                                 BarAction(
-                                    icon = R.drawable.ic_settings_filled,
+                                    icon = R.drawable.ic_settings,
                                     label = stringResource(R.string.settings),
                                     onClick = openSettings,
                                     modifier = Modifier.focusProperties { down = homeFocus }
