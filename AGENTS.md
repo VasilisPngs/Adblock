@@ -48,8 +48,13 @@
 - Follow Google's current web security and reliability practices across DOM and HTML handling, origin and transport security, resilient network and error handling, and clean PWA or offline lifecycles.
 
 ## Cloudflare
-- Every recurring D1 query reads through an index, using a partial index when it only targets rows waiting for work; D1 counts every row read (temporary sort tables included) and every row written against the account's shared D1 Free-plan daily limits.
-- Cache values that change slowly, such as a percentile threshold, instead of recomputing them on every run.
+- Follow Cloudflare's current official Workers, D1 and platform best practices, keeping compatibility dates, runtime APIs, bindings, observability and tooling current while staying well within the account's active plan limits (Worker requests, CPU time, memory, subrequests, and D1 storage and daily read/write quotas).
+- Every recurring D1 query reads through an index, using a partial index when it only targets rows waiting for work, and avoids unnecessary reads, writes and temporary sorts against the account's shared D1 daily limits.
+- Cache or reuse slowly changing computed values instead of recomputing them on every run.
+
+## GitHub
+- Follow GitHub's current official Actions, Releases and repository security best practices: enforce least-privilege workflow `permissions`, handle untrusted inputs and secrets safely, keep official actions, runners and workflow features current, and keep repositories clean of stale branches and unused workflow configuration.
+- Keep GitHub Actions workflows and Releases fast, reliable and lean: use parallel jobs, caching, timeouts, concurrency controls and path filters to avoid wasted runs and stay well within GitHub's Actions, storage and API limits, keeping release assets and tags cleanly in sync.
 
 ## Sources
 - Never take Google's guidance, APIs, versions, runtime behavior or values from memory, earlier notes or saved links: read the current official source at the time of the work, find moved or renamed pages again from Google's official entry points, and verify subtle Android framework or library behavior directly in AOSP or AndroidX source before relying on it.
