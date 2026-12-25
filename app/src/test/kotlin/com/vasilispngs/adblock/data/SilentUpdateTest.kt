@@ -228,6 +228,32 @@ class SilentUpdateTest {
         assertEquals(SelfUpdate.Available, updater.status.value)
     }
 
+    @Test
+    fun `ignores releases with non-https download URLs`() = runTest {
+        val source = File(context.cacheDir, "installed.apk").apply { writeText("installed-apk") }
+        context.applicationInfo.sourceDir = source.path
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val updater = SelfUpdater(
+            context = context,
+            scope = this,
+            open = { url ->
+                FakeConnection(
+                    url,
+                    FakeResponse(
+                        code = HttpURLConnection.HTTP_OK,
+                        body = """{"assets":[{"name":"Adblock.apk","browser_download_url":"http://example.invalid/Adblock.apk","digest":"sha256:newer"}]}"""
+                    )
+                )
+            },
+            now = { 0L },
+            ioDispatcher = dispatcher
+        )
+
+        updater.check()
+        testScheduler.advanceUntilIdle()
+        assertEquals(SelfUpdate.Idle, updater.status.value)
+    }
+
     private suspend fun TestScope.commit(): SelfUpdate.Failed? {
         File(context.cacheDir, "Adblock.apk").writeText("apk")
         val updater = SelfUpdater(context, backgroundScope, { url -> url.openConnection() })

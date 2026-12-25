@@ -26,32 +26,35 @@ class AdblockApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         ComposeMaterial3Flags.isSnackbarStylingFixEnabled = true
+        ComposeMaterial3Flags.isPrecisionPointerComponentSizingEnabled = true
     }
 }
 
 class AppContainer(context: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val http = HttpEngine.Builder(context)
-        .setStoragePath(context.cacheDir.resolve(HTTP_STORAGE).apply { mkdirs() }.path)
-        .setEnableHttpCache(HttpEngine.Builder.HTTP_CACHE_DISK_NO_HTTP, HTTP_CACHE_BYTES)
-        .setQuicOptions(
-            QuicOptions.Builder()
-                .setInMemoryServerConfigsCacheSize(QUIC_SERVER_CONFIGS)
-                .setIdleConnectionTimeout(Duration.ofSeconds(QUIC_IDLE_TIMEOUT_SECONDS))
-                .build()
-        )
-        .setConnectionMigrationOptions(
-            ConnectionMigrationOptions.Builder()
-                .setDefaultNetworkMigration(ConnectionMigrationOptions.MIGRATION_OPTION_ENABLED)
-                .setPathDegradationMigration(ConnectionMigrationOptions.MIGRATION_OPTION_ENABLED)
-                .build()
-        )
-        .build()
+    private val http by lazy {
+        HttpEngine.Builder(context)
+            .setStoragePath(context.cacheDir.resolve(HTTP_STORAGE).apply { mkdirs() }.path)
+            .setEnableHttpCache(HttpEngine.Builder.HTTP_CACHE_DISK_NO_HTTP, HTTP_CACHE_BYTES)
+            .setQuicOptions(
+                QuicOptions.Builder()
+                    .setInMemoryServerConfigsCacheSize(QUIC_SERVER_CONFIGS)
+                    .setIdleConnectionTimeout(Duration.ofSeconds(QUIC_IDLE_TIMEOUT_SECONDS))
+                    .build()
+            )
+            .setConnectionMigrationOptions(
+                ConnectionMigrationOptions.Builder()
+                    .setDefaultNetworkMigration(ConnectionMigrationOptions.MIGRATION_OPTION_ENABLED)
+                    .setPathDegradationMigration(ConnectionMigrationOptions.MIGRATION_OPTION_ENABLED)
+                    .build()
+            )
+            .build()
+    }
 
     val preferences = DnsPreferences(context)
     val appPreferences = AppPreferences(context)
-    val doh = DohClient(http)
-    val selfUpdater = SelfUpdater(context, scope, http::openConnection)
+    val doh = DohClient { http }
+    val selfUpdater = SelfUpdater(context, scope, { http.openConnection(it) })
     val tunnel = DnsTunnel(context)
     val network = NetworkMonitor(context.getSystemService(ConnectivityManager::class.java))
 }

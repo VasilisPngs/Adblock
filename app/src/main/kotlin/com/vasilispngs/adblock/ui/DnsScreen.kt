@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+
 package com.vasilispngs.adblock.ui
 
 import android.Manifest
@@ -43,7 +45,6 @@ import androidx.compose.foundation.layout.onConsumedWindowInsetsChanged
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -57,9 +58,12 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FadeThroughNavigationTransitions
+import androidx.compose.material3.HorizontalSharedAxisNavigationTransitions
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
@@ -67,6 +71,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
@@ -81,13 +86,13 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldLabelPosition
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarState
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItem
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -177,18 +182,6 @@ private sealed interface Screen : NavKey {
     @Serializable
     data object Settings : Screen
 }
-
-private class TopLevelItem(
-    @StringRes val labelRes: Int,
-    @StringRes val titleRes: Int,
-    @DrawableRes val iconRes: Int,
-    @DrawableRes val selectedIconRes: Int
-)
-
-private val TopLevelItems = mapOf(
-    Screen.Home to TopLevelItem(R.string.home, R.string.app_name, R.drawable.ic_home, R.drawable.ic_home_filled),
-    Screen.Settings to TopLevelItem(R.string.settings, R.string.settings, R.drawable.ic_settings, R.drawable.ic_settings_filled)
-)
 
 @Composable
 fun DnsScreen(
@@ -300,9 +293,7 @@ internal fun DnsScreen(
     val settingsBarState = rememberTopAppBarState()
     val homeFocus = remember { FocusRequester() }
     val settingsFocus = remember { FocusRequester() }
-    val snackbarFocus = remember { FocusRequester() }
     val inputModeManager = LocalInputModeManager.current
-    val coroutineScope = rememberCoroutineScope()
     val resources = LocalResources.current
     val hasMessage = uiState.failure != null
 
@@ -332,7 +323,6 @@ internal fun DnsScreen(
         if (result == SnackbarResult.ActionPerformed) onUpdateApp()
     }
 
-    val snackbarAction = snackbarHostState.currentSnackbarData?.visuals?.actionLabel != null
     val proposedUrl = uiState.pendingUrl
     LaunchedEffect(proposedUrl) {
         if (proposedUrl != null) {
@@ -345,167 +335,146 @@ internal fun DnsScreen(
         if (inputModeManager.inputMode == InputMode.Keyboard) homeFocus.requestFocus()
     }
 
-    val activeListState = if (current == Screen.Home) homeListState else settingsListState
-    val activeBarState = if (current == Screen.Home) homeBarState else settingsBarState
-    val activeFocus = if (current == Screen.Home) homeFocus else settingsFocus
-    val navigate: (Screen) -> Unit = { screen ->
-        if (screen != current) {
-            backStack.subList(1, backStack.size).clear()
-            if (screen != Screen.Home) backStack.add(screen)
-        } else {
-            coroutineScope.reveal(activeListState, activeBarState)
-        }
+    val goBack: () -> Unit = { backStack.removeLastOrNull() }
+    val openSettings: () -> Unit = {
+        if (backStack.last() != Screen.Settings) backStack.add(Screen.Settings)
     }
     val windowInfo = currentWindowAdaptiveInfoV2()
-    val navigationSuiteType = NavigationSuiteScaffoldDefaults.navigationSuiteType(windowInfo)
     val margin = if (windowInfo.windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)) {
         WideMargin
     } else {
         CompactMargin
     }
-    val navigationBar = navigationSuiteType == NavigationSuiteType.ShortNavigationBarCompact ||
-        navigationSuiteType == NavigationSuiteType.ShortNavigationBarMedium
     val window = LocalWindow.current
-    val navigationBarScrim = !navigationBar && WindowInsets.navigationBars.getBottom(LocalDensity.current) > 0
+    val navigationBarScrim = WindowInsets.navigationBars.getBottom(LocalDensity.current) > 0
     SideEffect(window, navigationBarScrim) { window?.isNavigationBarContrastEnforced = navigationBarScrim }
 
-    val context = LocalContext.current
-    val television = remember(context) { context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) }
+    val television = isTelevision()
     val overscan = if (television) {
         WindowInsets(TvOverscanHorizontal, TvOverscanVertical, TvOverscanHorizontal, TvOverscanVertical)
     } else {
         WindowInsets(0)
     }
 
-    NavigationSuiteScaffold(
-        navigationItems = {
-            TopLevelItems.forEach { (screen, item) ->
-                val selected = screen == current
-                NavigationSuiteItem(
-                    selected = selected,
-                    onClick = { navigate(screen) },
-                    icon = {
-                        Icon(
-                            painter = painterResource(if (selected) item.selectedIconRes else item.iconRes),
-                            contentDescription = null
-                        )
-                    },
-                    label = { Text(text = stringResource(item.labelRes)) },
-                    navigationSuiteType = navigationSuiteType,
-                    modifier = Modifier.focusProperties {
-                        val first = screen == TopLevelItems.keys.first()
-                        val last = screen == TopLevelItems.keys.last()
-                        if (navigationBar) {
-                            up = activeFocus
-                            if (first) start = FocusRequester.Cancel
-                            if (last) end = FocusRequester.Cancel
-                        } else {
-                            end = activeFocus
-                            if (first) up = FocusRequester.Cancel
-                            if (last) down = if (snackbarAction) snackbarFocus else FocusRequester.Cancel
-                        }
-                    }
-                )
-            }
-        },
-        modifier = modifier.windowInsetsPadding(overscan.only(WindowInsetsSides.Start)),
-        navigationSuiteType = navigationSuiteType
-    ) {
-        val content: @Composable (Screen) -> Unit = { screen ->
-            val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(
-                state = if (screen == Screen.Home) homeBarState else settingsBarState
-            )
-            val contentInsets = ScaffoldDefaults.contentWindowInsets.add(overscan.only(WindowInsetsSides.Bottom + WindowInsetsSides.End))
-            var consumedInsets by remember { mutableStateOf(WindowInsets(0)) }
-            var snackbarHeight by remember { mutableIntStateOf(0) }
-            BoxWithConstraints(modifier = Modifier.onConsumedWindowInsetsChanged { consumedInsets = it }) {
-                val layoutDirection = LocalLayoutDirection.current
-                val insets = contentInsets.exclude(consumedInsets).asPaddingValues()
-                val safeWidth = maxWidth - insets.calculateStartPadding(layoutDirection) - insets.calculateEndPadding(layoutDirection)
-                val sideMargin = ((safeWidth - MaxListWidth) / 2).coerceAtLeast(margin)
-                val barSidePadding = (sideMargin - CompactMargin).coerceAtLeast(0.dp)
-                Scaffold(
-                    topBar = {
-                        MediumFlexibleTopAppBar(
-                            title = { Text(text = stringResource(TopLevelItems.getValue(screen).titleRes), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            windowInsets = TopAppBarDefaults.windowInsets
-                                .add(overscan.only(WindowInsetsSides.Top + WindowInsetsSides.End))
-                                .add(WindowInsets(left = barSidePadding, right = barSidePadding)),
-                            scrollBehavior = scrollBehavior
-                        )
-                    },
-                    snackbarHost = {
-                        Box(modifier = Modifier.onSizeChanged { snackbarHeight = it.height }) {
-                            if (screen == current) {
-                                SnackbarHost(
-                                    hostState = snackbarHostState,
-                                    modifier = Modifier.focusRequester(snackbarFocus)
+    val content: @Composable (Screen) -> Unit = { screen ->
+        val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(
+            state = if (screen == Screen.Home) homeBarState else settingsBarState
+        )
+        val contentInsets = ScaffoldDefaults.contentWindowInsets.add(overscan.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+        var consumedInsets by remember { mutableStateOf(WindowInsets(0)) }
+        var snackbarHeight by remember { mutableIntStateOf(0) }
+        BoxWithConstraints(modifier = Modifier.onConsumedWindowInsetsChanged { consumedInsets = it }) {
+            val layoutDirection = LocalLayoutDirection.current
+            val insets = contentInsets.exclude(consumedInsets).asPaddingValues()
+            val safeWidth = maxWidth - insets.calculateStartPadding(layoutDirection) - insets.calculateEndPadding(layoutDirection)
+            val sideMargin = ((safeWidth - MaxListWidth) / 2).coerceAtLeast(margin)
+            val barSidePadding = (sideMargin - CompactMargin).coerceAtLeast(0.dp)
+            Scaffold(
+                topBar = {
+                    MediumFlexibleTopAppBar(
+                        title = {
+                            val titleRes = if (screen == Screen.Home) R.string.app_name else R.string.settings
+                            Text(text = stringResource(titleRes), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        },
+                        navigationIcon = {
+                            if (screen == Screen.Settings) {
+                                BarAction(
+                                    icon = R.drawable.ic_arrow_back,
+                                    label = stringResource(R.string.back),
+                                    onClick = goBack,
+                                    modifier = Modifier.focusProperties { down = settingsFocus }
                                 )
                             }
-                        }
-                    },
-                    contentWindowInsets = contentInsets
-                ) { padding ->
-                    val density = LocalDensity.current
-                    val contentPadding = PaddingValues(
-                        start = padding.calculateStartPadding(layoutDirection) + sideMargin,
-                        top = padding.calculateTopPadding(),
-                        end = padding.calculateEndPadding(layoutDirection) + sideMargin,
-                        bottom = padding.calculateBottomPadding() + margin + with(density) { snackbarHeight.toDp() }
+                        },
+                        actions = {
+                            if (screen == Screen.Home) {
+                                BarAction(
+                                    icon = R.drawable.ic_settings_filled,
+                                    label = stringResource(R.string.settings),
+                                    onClick = openSettings,
+                                    modifier = Modifier.focusProperties { down = homeFocus }
+                                )
+                            }
+                        },
+                        windowInsets = TopAppBarDefaults.windowInsets
+                            .add(overscan.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                            .add(WindowInsets(left = barSidePadding, right = barSidePadding)),
+                        scrollBehavior = scrollBehavior
                     )
-                    val platformScroll = LocalBringIntoViewSpec.current
-                    val focusScroll = remember(platformScroll, density) { FocusScroll(platformScroll, density) }
-                    SideEffect { focusScroll.padding = contentPadding }
-
-                    CompositionLocalProvider(LocalBringIntoViewSpec provides focusScroll) {
-                        when (screen) {
-                            Screen.Home -> HomeView(
-                                listState = homeListState,
-                                barState = homeBarState,
-                                nestedScroll = scrollBehavior.nestedScrollConnection,
-                                focus = homeFocus,
-                                contentPadding = contentPadding,
-                                uiState = uiState,
-                                onEnabledChange = { enabled ->
-                                    if (enabled && uiState.url.isEmpty()) {
-                                        enableAfterSave = true
-                                        editing = true
-                                    } else {
-                                        onEnabledChange(enabled)
-                                    }
-                                },
-                                onUrl = {
-                                    enableAfterSave = false
-                                    editing = true
-                                },
-                                onRetryServer = onRetryServer,
-                                onPrivateDns = onPrivateDns,
-                                onVpnSettings = onVpnSettings,
-                                onBatteryOptimization = onBatteryOptimization,
-                                onAppSettings = onAppSettings
-                            )
-                            Screen.Settings -> SettingsView(
-                                listState = settingsListState,
-                                barState = settingsBarState,
-                                nestedScroll = scrollBehavior.nestedScrollConnection,
-                                focus = settingsFocus,
-                                contentPadding = contentPadding,
-                                themeMode = themeMode,
-                                onTheme = { themeDialog = true }
-                            )
+                },
+                snackbarHost = {
+                    Box(modifier = Modifier.onSizeChanged { snackbarHeight = it.height }) {
+                        if (screen == current) {
+                            SnackbarHost(hostState = snackbarHostState)
                         }
+                    }
+                },
+                contentWindowInsets = contentInsets
+            ) { padding ->
+                val density = LocalDensity.current
+                val contentPadding = PaddingValues(
+                    start = padding.calculateStartPadding(layoutDirection) + sideMargin,
+                    top = padding.calculateTopPadding(),
+                    end = padding.calculateEndPadding(layoutDirection) + sideMargin,
+                    bottom = padding.calculateBottomPadding() + margin + with(density) { snackbarHeight.toDp() }
+                )
+                val platformScroll = LocalBringIntoViewSpec.current
+                val focusScroll = remember(platformScroll, density) { FocusScroll(platformScroll, density) }
+                SideEffect { focusScroll.padding = contentPadding }
+
+                CompositionLocalProvider(LocalBringIntoViewSpec provides focusScroll) {
+                    when (screen) {
+                        Screen.Home -> HomeView(
+                            listState = homeListState,
+                            barState = homeBarState,
+                            nestedScroll = scrollBehavior.nestedScrollConnection,
+                            focus = homeFocus,
+                            contentPadding = contentPadding,
+                            uiState = uiState,
+                            onEnabledChange = { enabled ->
+                                if (enabled && uiState.url.isEmpty()) {
+                                    enableAfterSave = true
+                                    editing = true
+                                } else {
+                                    onEnabledChange(enabled)
+                                }
+                            },
+                            onUrl = {
+                                enableAfterSave = false
+                                editing = true
+                            },
+                            onRetryServer = onRetryServer,
+                            onPrivateDns = onPrivateDns,
+                            onVpnSettings = onVpnSettings,
+                            onBatteryOptimization = onBatteryOptimization,
+                            onAppSettings = onAppSettings
+                        )
+                        Screen.Settings -> SettingsView(
+                            listState = settingsListState,
+                            barState = settingsBarState,
+                            nestedScroll = scrollBehavior.nestedScrollConnection,
+                            focus = settingsFocus,
+                            contentPadding = contentPadding,
+                            themeMode = themeMode,
+                            onTheme = { themeDialog = true }
+                        )
                     }
                 }
             }
         }
-        val density = LocalDensity.current
-        NavDisplay(
-            backStack = backStack,
-            transitionSpec = { FadeThroughNavigationTransitions.transform() },
-            popTransitionSpec = { FadeThroughNavigationTransitions.transform() },
-            predictivePopTransformSpec = { backEvent -> FadeThroughNavigationTransitions.predictiveBackTransform(backEvent, density) }
-        ) { screen -> NavEntry(screen, content = content) }
     }
+    val density = LocalDensity.current
+    val scrimColor = HorizontalSharedAxisNavigationTransitions.scrimColor
+    NavDisplay(
+        backStack = backStack,
+        modifier = modifier,
+        onBack = goBack,
+        transitionSpec = { HorizontalSharedAxisNavigationTransitions.forwardTransform() },
+        popTransitionSpec = { HorizontalSharedAxisNavigationTransitions.backwardTransform() },
+        predictivePopTransformSpec = { backEvent ->
+            HorizontalSharedAxisNavigationTransitions.predictiveBackTransform(backEvent, density, scrimColor)
+        }
+    ) { screen -> NavEntry(screen, content = content) }
 
     if (themeDialog) {
         ThemeDialog(
@@ -787,7 +756,6 @@ private fun WarningIcon() {
     )
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun rememberTrailingSpinner(visible: Boolean): (@Composable () -> Unit)? {
     val state = remember { MutableTransitionState(visible) }
@@ -806,6 +774,38 @@ private fun rememberTrailingSpinner(visible: Boolean): (@Composable () -> Unit)?
 }
 
 @Composable
+private fun isTelevision(): Boolean {
+    val context = LocalContext.current
+    return remember(context) { context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) }
+}
+
+@Composable
+private fun BarAction(
+    @DrawableRes icon: Int,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    tooltip: String = label
+) {
+    val button = @Composable {
+        IconButton(onClick = onClick, shapes = IconButtonDefaults.shapes(), modifier = modifier, enabled = enabled) {
+            Icon(painter = painterResource(icon), contentDescription = label)
+        }
+    }
+    if (isTelevision()) {
+        button()
+    } else {
+        TooltipBox(
+            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+            tooltip = { PlainTooltip { Text(text = tooltip) } },
+            state = rememberTooltipState(),
+            content = button
+        )
+    }
+}
+
+@Composable
 private fun SettingsView(
     listState: LazyListState,
     barState: TopAppBarState,
@@ -819,6 +819,10 @@ private fun SettingsView(
     val fade = motion.defaultEffectsSpec<Float>()
     val placement = motion.defaultSpatialSpec<IntOffset>()
     val reveal = rememberTopReveal(listState, barState)
+    val inputModeManager = LocalInputModeManager.current
+    LaunchedEffect(Unit) {
+        if (inputModeManager.inputMode == InputMode.Keyboard) focus.requestFocus()
+    }
     LazyColumn(
         state = listState,
         modifier = Modifier
