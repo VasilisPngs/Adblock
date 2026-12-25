@@ -62,7 +62,7 @@ jobs:
       - name: Lint, test and check accessibility
         timeout-minutes: 30
         run: >-
-          ./gradlew :app:lintRelease :app:testDebugUnitTest :app:pixel10Api37DebugAndroidTest
+          ./gradlew :app:lintRelease :app:testDebugUnitTest :app:pixel10ProApi37DebugAndroidTest
           :baselineprofile:packageNonMinifiedRelease
           -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
 
@@ -70,7 +70,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: screenshots
-          path: app/build/outputs/managed_device_android_test_additional_output/debug/pixel10Api37/*.png
+          path: app/build/outputs/managed_device_android_test_additional_output/debug/pixel10ProApi37/*.png
           if-no-files-found: error
           retention-days: 1
 

@@ -31,8 +31,8 @@ android {
     targetProjectPath = ":app"
 
     testOptions.managedDevices.localDevices {
-        create("pixel10Api37") {
-            device = "Pixel 10"
+        create("pixel10ProApi37") {
+            device = "Pixel 10 Pro"
             sdkVersion = 37
             systemImageSource = "google"
             pageAlignment = PageAlignment.FORCE_16KB_PAGES
@@ -42,7 +42,7 @@ android {
 }
 
 baselineProfile {
-    managedDevices += "pixel10Api37"
+    managedDevices += "pixel10ProApi37"
     useConnectedDevices = false
 }
 
