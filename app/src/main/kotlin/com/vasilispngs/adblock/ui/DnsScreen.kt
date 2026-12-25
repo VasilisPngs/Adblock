@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.onConsumedWindowInsetsChanged
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -58,6 +59,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FadeThroughNavigationTransitions
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
@@ -73,6 +75,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldLabelPosition
@@ -104,6 +107,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusEvent
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -175,13 +179,14 @@ private sealed interface Screen : NavKey {
 
 private class TopLevelItem(
     @StringRes val labelRes: Int,
+    @StringRes val titleRes: Int,
     @DrawableRes val iconRes: Int,
     @DrawableRes val selectedIconRes: Int
 )
 
 private val TopLevelItems = mapOf(
-    Screen.Home to TopLevelItem(R.string.home, R.drawable.ic_home, R.drawable.ic_home_filled),
-    Screen.Settings to TopLevelItem(R.string.settings, R.drawable.ic_settings, R.drawable.ic_settings_filled)
+    Screen.Home to TopLevelItem(R.string.home, R.string.app_name, R.drawable.ic_home, R.drawable.ic_home_filled),
+    Screen.Settings to TopLevelItem(R.string.settings, R.string.settings, R.drawable.ic_settings, R.drawable.ic_settings_filled)
 )
 
 @Composable
@@ -421,7 +426,7 @@ internal fun DnsScreen(
                 Scaffold(
                     topBar = {
                         TopAppBar(
-                            title = { Text(text = stringResource(TopLevelItems.getValue(screen).labelRes), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            title = { Text(text = stringResource(TopLevelItems.getValue(screen).titleRes), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             windowInsets = TopAppBarDefaults.windowInsets.add(overscan.only(WindowInsetsSides.Top + WindowInsetsSides.End)),
                             contentPadding = PaddingValues(horizontal = sideMargin - CompactMargin),
                             scrollBehavior = scrollBehavior
@@ -504,10 +509,7 @@ internal fun DnsScreen(
         ThemeDialog(
             current = themeMode,
             onDismiss = { themeDialog = false },
-            onSelect = { mode ->
-                themeDialog = false
-                onThemeChange(mode)
-            }
+            onSelect = onThemeChange
         )
     }
 
@@ -602,7 +604,14 @@ private fun HomeView(
                             contentColor = base.selectedContentColor,
                             trailingContentColor = base.selectedTrailingContentColor
                         )
-                        val lockedSwitch = @Composable { Switch(checked = true, onCheckedChange = null, enabled = false) }
+                        val lockedSwitch = @Composable {
+                            Switch(
+                                checked = true,
+                                onCheckedChange = null,
+                                enabled = false,
+                                thumbContent = { SwitchThumb(checked = true) }
+                            )
+                        }
                         if (uiState.vpnSettings) {
                             val openVpnSettings = stringResource(R.string.open_vpn_settings)
                             SegmentedListItem(
@@ -633,7 +642,13 @@ private fun HomeView(
                                 .semantics { role = Role.Switch },
                             shapes = shapes,
                             colors = listItemColors(),
-                            trailingContent = { Switch(checked = on, onCheckedChange = null) },
+                            trailingContent = {
+                                Switch(
+                                    checked = on,
+                                    onCheckedChange = null,
+                                    thumbContent = { SwitchThumb(checked = on) }
+                                )
+                            },
                             content = title
                         )
                     }
@@ -871,6 +886,15 @@ private fun UrlDialog(
 }
 
 @Composable
+private fun SwitchThumb(checked: Boolean) {
+    Icon(
+        painter = painterResource(if (checked) R.drawable.ic_check else R.drawable.ic_close),
+        contentDescription = null,
+        modifier = Modifier.size(SwitchDefaults.IconSize)
+    )
+}
+
+@Composable
 private fun ThemeDialog(
     current: ThemeMode,
     onDismiss: () -> Unit,
@@ -878,13 +902,23 @@ private fun ThemeDialog(
 ) {
     val parentInput = LocalInputModeManager.current
     val focus = remember { FocusRequester() }
+    val colors = ListItemDefaults.colors(
+        containerColor = Color.Transparent,
+        selectedContainerColor = Color.Transparent,
+        selectedContentColor = MaterialTheme.colorScheme.onSurface,
+        selectedLeadingContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    val rowPadding = PaddingValues(
+        top = ListItemDefaults.ContentPadding.calculateTopPadding(),
+        bottom = ListItemDefaults.ContentPadding.calculateBottomPadding()
+    )
 
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
             val dialogInput = LocalInputModeManager.current
             TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
-                Text(text = stringResource(R.string.cancel))
+                Text(text = stringResource(R.string.ok))
             }
             LaunchedEffect(Unit) {
                 if (parentInput.inputMode == InputMode.Keyboard || dialogInput.inputMode == InputMode.Keyboard) {
@@ -894,17 +928,14 @@ private fun ThemeDialog(
         },
         title = { Text(text = stringResource(R.string.theme)) },
         text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()).selectableGroup(),
-                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
-            ) {
-                ThemeMode.entries.forEachIndexed { index, mode ->
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
+                ThemeMode.entries.forEach { mode ->
                     val selected = mode == current
-                    SegmentedListItem(
+                    ListItem(
                         selected = selected,
                         onClick = { onSelect(mode) },
-                        shapes = ListItemDefaults.segmentedShapes(index, ThemeMode.entries.size),
-                        colors = listItemColors(),
+                        colors = colors,
+                        contentPadding = rowPadding,
                         modifier = if (selected) Modifier.focusRequester(focus) else Modifier,
                         leadingContent = { RadioButton(selected = selected, onClick = null) }
                     ) {
