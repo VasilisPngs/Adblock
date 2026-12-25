@@ -13,6 +13,7 @@
     <string name="server_url_placeholder" translatable="false">https://dns.example/dns-query</string>
     <string name="server_url_invalid">Enter an https:// URL</string>
     <string name="save">Save</string>
+    <string name="ok">OK</string>
     <string name="cancel">Cancel</string>
     <string name="appearance">Appearance</string>
     <string name="theme">Theme</string>
