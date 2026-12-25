@@ -1,6 +1,5 @@
 package com.vasilispngs.adblock.ui.theme
 
-import android.app.UiModeManager
 import android.content.pm.PackageManager
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.LocalRippleThemeConfiguration
@@ -12,7 +11,6 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -38,8 +36,7 @@ fun AdblockTheme(
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
-    val contrast = systemContrast()
-    val colorScheme = remember(context, configuration, contrast, darkTheme) {
+    val colorScheme = remember(context, configuration, darkTheme) {
         if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     }
     val rippleTheme = remember(context) {
@@ -59,16 +56,4 @@ fun AdblockTheme(
             content = content
         )
     }
-}
-
-@Composable
-private fun systemContrast(): Float {
-    val context = LocalContext.current
-    val uiModeManager = remember(context) { context.getSystemService(UiModeManager::class.java) }
-    return produceState(uiModeManager.contrast, uiModeManager) {
-        val listener = UiModeManager.ContrastChangeListener { value = it }
-        uiModeManager.addContrastChangeListener(context.mainExecutor, listener)
-        value = uiModeManager.contrast
-        awaitDispose { uiModeManager.removeContrastChangeListener(listener) }
-    }.value
 }
