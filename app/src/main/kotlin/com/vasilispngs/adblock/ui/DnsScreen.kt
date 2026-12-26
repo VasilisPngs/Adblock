@@ -24,8 +24,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.gestures.BringIntoViewSpec
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -93,7 +91,6 @@ import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -134,7 +131,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
@@ -415,47 +411,41 @@ internal fun DnsScreen(
                     end = padding.calculateEndPadding(layoutDirection) + sideMargin,
                     bottom = padding.calculateBottomPadding() + margin + with(density) { snackbarHeight.toDp() }
                 )
-                val platformScroll = LocalBringIntoViewSpec.current
-                val focusScroll = remember(platformScroll, density) { FocusScroll(platformScroll, density) }
-                SideEffect { focusScroll.padding = contentPadding }
-
-                CompositionLocalProvider(LocalBringIntoViewSpec provides focusScroll) {
-                    when (screen) {
-                        Screen.Home -> HomeView(
-                            listState = homeListState,
-                            barState = homeBarState,
-                            nestedScroll = scrollBehavior.nestedScrollConnection,
-                            focus = homeFocus,
-                            contentPadding = contentPadding,
-                            uiState = uiState,
-                            onEnabledChange = { enabled ->
-                                if (enabled && uiState.url.isEmpty()) {
-                                    enableAfterSave = true
-                                    editing = true
-                                } else {
-                                    onEnabledChange(enabled)
-                                }
-                            },
-                            onUrl = {
-                                enableAfterSave = false
+                when (screen) {
+                    Screen.Home -> HomeView(
+                        listState = homeListState,
+                        barState = homeBarState,
+                        nestedScroll = scrollBehavior.nestedScrollConnection,
+                        focus = homeFocus,
+                        contentPadding = contentPadding,
+                        uiState = uiState,
+                        onEnabledChange = { enabled ->
+                            if (enabled && uiState.url.isEmpty()) {
+                                enableAfterSave = true
                                 editing = true
-                            },
-                            onRetryServer = onRetryServer,
-                            onPrivateDns = onPrivateDns,
-                            onVpnSettings = onVpnSettings,
-                            onBatteryOptimization = onBatteryOptimization,
-                            onAppSettings = onAppSettings
-                        )
-                        Screen.Settings -> SettingsView(
-                            listState = settingsListState,
-                            barState = settingsBarState,
-                            nestedScroll = scrollBehavior.nestedScrollConnection,
-                            focus = settingsFocus,
-                            contentPadding = contentPadding,
-                            themeMode = themeMode,
-                            onTheme = { themeDialog = true }
-                        )
-                    }
+                            } else {
+                                onEnabledChange(enabled)
+                            }
+                        },
+                        onUrl = {
+                            enableAfterSave = false
+                            editing = true
+                        },
+                        onRetryServer = onRetryServer,
+                        onPrivateDns = onPrivateDns,
+                        onVpnSettings = onVpnSettings,
+                        onBatteryOptimization = onBatteryOptimization,
+                        onAppSettings = onAppSettings
+                    )
+                    Screen.Settings -> SettingsView(
+                        listState = settingsListState,
+                        barState = settingsBarState,
+                        nestedScroll = scrollBehavior.nestedScrollConnection,
+                        focus = settingsFocus,
+                        contentPadding = contentPadding,
+                        themeMode = themeMode,
+                        onTheme = { themeDialog = true }
+                    )
                 }
             }
         }
@@ -781,12 +771,10 @@ private fun BarAction(
     @DrawableRes icon: Int,
     label: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    tooltip: String = label
+    modifier: Modifier = Modifier
 ) {
     val button = @Composable {
-        IconButton(onClick = onClick, shapes = IconButtonDefaults.shapes(), modifier = modifier, enabled = enabled) {
+        IconButton(onClick = onClick, shapes = IconButtonDefaults.shapes(), modifier = modifier) {
             Icon(painter = painterResource(icon), contentDescription = label)
         }
     }
@@ -795,7 +783,7 @@ private fun BarAction(
     } else {
         TooltipBox(
             positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-            tooltip = { PlainTooltip { Text(text = tooltip) } },
+            tooltip = { PlainTooltip { Text(text = label) } },
             state = rememberTooltipState(),
             content = button
         )
@@ -1001,16 +989,6 @@ private fun CoroutineScope.reveal(listState: LazyListState, barState: TopAppBarS
         listState.animateScrollToItem(0)
         barState.heightOffset = 0f
         barState.contentOffset = 0f
-    }
-}
-
-private class FocusScroll(private val platform: BringIntoViewSpec, private val density: Density) : BringIntoViewSpec {
-    var padding = PaddingValues()
-
-    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
-        val top = with(density) { padding.calculateTopPadding().toPx() }
-        val bottom = with(density) { padding.calculateBottomPadding().toPx() }
-        return platform.calculateScrollDistance(offset - top, size, containerSize - top - bottom)
     }
 }
 
