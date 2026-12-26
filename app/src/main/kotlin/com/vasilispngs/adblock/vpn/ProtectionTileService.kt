@@ -6,6 +6,7 @@ import android.net.VpnService
 import android.provider.Settings
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import com.vasilispngs.adblock.AdblockApplication
 import com.vasilispngs.adblock.MainActivity
 import com.vasilispngs.adblock.R
 import com.vasilispngs.adblock.appContainer
@@ -16,7 +17,7 @@ class ProtectionTileService : TileService() {
     override fun onStartListening() {
         super.onStartListening()
         val tile = qsTile ?: return
-        val state = appContainer.tunnel.state.value
+        val state = (applicationContext as AdblockApplication).currentTunnelState
         tile.state = if (state == TunnelState.Off) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
         tile.subtitle = if (state == TunnelState.Connecting) getString(R.string.tunnel_connecting) else null
         tile.updateTile()
