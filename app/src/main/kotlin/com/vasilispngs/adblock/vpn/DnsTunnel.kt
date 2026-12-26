@@ -59,6 +59,7 @@ class DnsTunnel(private val context: Context) {
     }
 
     fun stop() {
+        if (_state.value == TunnelState.Off) return
         try {
             context.startService(Intent(context, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_STOP))
         } catch (_: IllegalStateException) {

@@ -20,6 +20,7 @@ internal class DnsCache(
         val type: Int,
         val qClass: Int,
         val recursionDesired: Boolean,
+        val authenticData: Boolean,
         val checkingDisabled: Boolean,
         val edns: Boolean,
         val dnssecOk: Boolean
@@ -84,7 +85,7 @@ internal class DnsCache(
     fun queryKey(message: ByteArray): Key? {
         if (message.size < HEADER_SIZE) return null
         val flags = message.u16(2)
-        if ((flags and 0xFA00) != 0) return null
+        if ((flags and 0xFE00) != 0) return null
         val qdCount = message.u16(4)
         val anCount = message.u16(6)
         val nsCount = message.u16(8)
@@ -100,19 +101,23 @@ internal class DnsCache(
         var dnssecOk = false
         val edns = arCount == 1
         if (edns) {
-            cursor = skipName(message, cursor) ?: return null
-            if (cursor + 10 > message.size) return null
+            if (cursor >= message.size || message[cursor] != 0.toByte()) return null
+            cursor += 1
+            if (cursor + 10 != message.size) return null
             if (message.u16(cursor) != OPT_TYPE) return null
             val optFlags = message.u16(cursor + 6)
             val rdLength = message.u16(cursor + 8)
-            if (rdLength != 0 || cursor + 10 > message.size) return null
+            if (rdLength != 0) return null
             dnssecOk = (optFlags and 0x8000) != 0
+        } else if (cursor != message.size) {
+            return null
         }
         return Key(
             name = name.value,
             type = qType,
             qClass = qClass,
             recursionDesired = (flags and 0x0100) != 0,
+            authenticData = (flags and 0x0020) != 0,
             checkingDisabled = (flags and 0x0010) != 0,
             edns = edns,
             dnssecOk = dnssecOk
@@ -148,7 +153,8 @@ internal class DnsCache(
             if (cursor + 10 > message.size) return null
             val type = message.u16(cursor)
             val ttlOffset = cursor + 4
-            val ttl = message.u32(ttlOffset)
+            val rawTtl = message.u32(ttlOffset)
+            val ttl = if (rawTtl > Int.MAX_VALUE) 0L else rawTtl
             val rdLength = message.u16(cursor + 8)
             val rdataStart = cursor + 10
             if (rdataStart + rdLength > message.size) return null
@@ -172,7 +178,8 @@ internal class DnsCache(
         val afterMname = skipName(message, start) ?: return null
         val afterRname = skipName(message, afterMname) ?: return null
         if (afterRname + 20 > end) return null
-        return message.u32(afterRname + 16)
+        val raw = message.u32(afterRname + 16)
+        return if (raw > Int.MAX_VALUE) 0L else raw
     }
 
     private class ParsedName(val value: String, val nextOffset: Int)
