@@ -16,13 +16,19 @@ import com.vasilispngs.adblock.data.NetworkMonitor
 import com.vasilispngs.adblock.data.SelfUpdater
 import com.vasilispngs.adblock.vpn.DnsTunnel
 import com.vasilispngs.adblock.vpn.DohClient
+import com.vasilispngs.adblock.vpn.TunnelState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import java.time.Duration
 
 class AdblockApplication : Application() {
-    val container by lazy { AppContainer(this) }
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val containerLazy = lazy { AppContainer(this, scope) }
+    val container: AppContainer
+        get() = containerLazy.value
+    val currentTunnelState: TunnelState
+        get() = if (containerLazy.isInitialized()) container.tunnel.state.value else TunnelState.Off
 
     @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
     override fun onCreate() {
@@ -33,8 +39,10 @@ class AdblockApplication : Application() {
     }
 }
 
-class AppContainer(context: Context) {
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+class AppContainer(
+    context: Context,
+    val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+) {
     private val http by lazy {
         HttpEngine.Builder(context)
             .setStoragePath(context.cacheDir.resolve(HTTP_STORAGE).apply { mkdirs() }.path)

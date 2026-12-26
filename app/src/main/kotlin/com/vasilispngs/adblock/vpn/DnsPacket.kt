@@ -163,9 +163,21 @@ internal fun tcpResetPacket(syn: InboundPacket.TcpSyn): ByteArray {
     return packet
 }
 
-internal fun serverFailure(query: ByteArray): ByteArray = query.copyOf().apply {
-    this[2] = (0x80 or (this[2].toInt() and 0x79)).toByte()
-    this[3] = 0x82.toByte()
+internal fun serverFailure(query: ByteArray): ByteArray {
+    val questionEnd = questionEnd(query)
+    val keepQuestion = questionEnd != null
+    val size = if (keepQuestion) questionEnd else DNS_HEADER.coerceAtMost(query.size)
+    val response = ByteArray(size)
+    query.copyInto(response, endIndex = size)
+    if (size >= DNS_HEADER) {
+        response[2] = (0x80 or (query[2].toInt() and 0x79)).toByte()
+        response[3] = 0x82.toByte()
+        if (!keepQuestion) response.put16(4, 0)
+        response.put16(6, 0)
+        response.put16(8, 0)
+        response.put16(10, 0)
+    }
+    return response
 }
 
 private fun truncatedResponse(query: ByteArray, maxPayload: Int): ByteArray {

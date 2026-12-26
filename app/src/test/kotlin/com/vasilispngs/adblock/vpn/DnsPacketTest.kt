@@ -223,6 +223,23 @@ class DnsPacketTest {
     }
 
     @Test
+    fun `a server failure strips client EDNS0 OPT records and zeroes non-question counts`() {
+        val ednsQuery = message.copyOf().apply { put16(10, 1) } +
+            byteArrayOf(0, 0, 41, 0x10, 0x00, 0, 0, 0, 0, 0, 0)
+
+        val failure = serverFailure(ednsQuery)
+
+        assertEquals(message.size, failure.size)
+        assertEquals(0x81, failure[2].toInt() and 0xFF)
+        assertEquals(0x82, failure[3].toInt() and 0xFF)
+        assertEquals(1, failure.u16(4))
+        assertEquals(0, failure.u16(6))
+        assertEquals(0, failure.u16(8))
+        assertEquals(0, failure.u16(10))
+        assertArrayEquals(message.copyOfRange(12, message.size), failure.copyOfRange(12, failure.size))
+    }
+
+    @Test
     fun `an address query asks one recursive A question`() {
         val expected = byteArrayOf(0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0) +
             byteArrayOf(7) + "example".toByteArray() + byteArrayOf(3) + "com".toByteArray() + byteArrayOf(0) +
