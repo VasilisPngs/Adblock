@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 
+data class NetworkState(val network: Network?, val online: Boolean)
+
 class NetworkMonitor(private val connectivity: ConnectivityManager) {
     val privateDnsServer: Flow<String?> = callbackFlow {
         var current: Network? = connectivity.activeNetwork
@@ -34,7 +36,7 @@ class NetworkMonitor(private val connectivity: ConnectivityManager) {
         awaitClose { connectivity.unregisterNetworkCallback(callback) }
     }.distinctUntilChanged()
 
-    val online: Flow<Boolean> = callbackFlow {
+    val networkState: Flow<NetworkState> = callbackFlow {
         var current: Network? = connectivity.activeNetwork
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
@@ -43,22 +45,26 @@ class NetworkMonitor(private val connectivity: ConnectivityManager) {
 
             override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
                 current = network
-                trySend(networkCapabilities.hasValidatedInternet())
+                trySend(NetworkState(network, networkCapabilities.hasValidatedInternet()))
             }
 
             override fun onLost(network: Network) {
                 if (current == null || current == network) {
                     current = null
-                    trySend(false)
+                    trySend(NetworkState(null, false))
                 }
             }
         }
-        trySend(isOnline())
+        trySend(currentNetworkState())
         connectivity.registerDefaultNetworkCallback(callback)
         awaitClose { connectivity.unregisterNetworkCallback(callback) }
     }.distinctUntilChanged()
 
-    fun isOnline(): Boolean = connectivity.getNetworkCapabilities(connectivity.activeNetwork)?.hasValidatedInternet() == true
+    fun currentNetworkState(): NetworkState {
+        val active = connectivity.activeNetwork
+        val online = connectivity.getNetworkCapabilities(active)?.hasValidatedInternet() == true
+        return NetworkState(active, online)
+    }
 
     private fun NetworkCapabilities.hasValidatedInternet(): Boolean =
         hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&

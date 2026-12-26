@@ -50,6 +50,23 @@ class DnsCacheTest {
         assertNull(cache.get(q1))
     }
 
+    @Test
+    fun `separates AD-flag queries and rejects AA queries, trailing bytes and MSB-set TTLs`() {
+        val plain = addressQuery("dnssec.example")
+        val withAd = plain.copyOf().also { it[3] = (it[3].toInt() or 0x20).toByte() }
+        cache.put(plain, aRecordResponse(plain, ttl = 60))
+        assertNotNull(cache.get(plain))
+        assertNull(cache.get(withAd))
+
+        val withAa = plain.copyOf().also { it[2] = (it[2].toInt() or 0x04).toByte() }
+        assertNull(cache.queryKey(withAa))
+        assertNull(cache.queryKey(plain + byteArrayOf(0x00)))
+
+        val msbQuery = addressQuery("msb.example")
+        cache.put(msbQuery, aRecordResponse(msbQuery, ttl = 0x8000_003C.toInt()))
+        assertNull(cache.get(msbQuery))
+    }
+
     private fun aRecordResponse(query: ByteArray, ttl: Int): ByteArray {
         val headerAndQuestion = query.copyOf().apply {
             this[2] = 0x81.toByte()
