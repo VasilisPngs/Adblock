@@ -55,12 +55,6 @@ class DohClient(
     private val maxInFlight: Int = MAX_IN_FLIGHT,
     private val engine: () -> HttpEngine
 ) {
-    constructor(
-        engine: HttpEngine,
-        timeoutMillis: Long = REQUEST_TIMEOUT_MILLIS,
-        maxInFlight: Int = MAX_IN_FLIGHT
-    ) : this(timeoutMillis, maxInFlight, { engine })
-
     private val executor = Executors.newSingleThreadScheduledExecutor()
     private val active = Collections.newSetFromMap(ConcurrentHashMap<Call, Boolean>())
     private val inFlight = AtomicInteger(0)
