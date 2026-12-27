@@ -154,10 +154,14 @@ jobs:
       - name: Run Android TV instrumented tests
         timeout-minutes: 30
         run: |
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
             --force --name tv_api36 \
+            --path "$ANDROID_AVD_HOME/tv_api36.avd" \
             --package "system-images;android-36;android-tv;x86_64" \
             --device tv_1080p
+          test -f "$ANDROID_AVD_HOME/tv_api36.ini"
           "$ANDROID_HOME/emulator/emulator" -avd tv_api36 \
             -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot-save -memory 4096 \
             > /tmp/tv-emulator.log 2>&1 &
