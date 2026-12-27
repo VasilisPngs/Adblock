@@ -49,9 +49,8 @@ if [ ! -x "$android_cli" ]; then
   curl -fsSL "https://dl.google.com/android/cli/latest/$cli_arch/android" -o "$android_cli.tmp"
   chmod +x "$android_cli.tmp"
   mv "$android_cli.tmp" "$android_cli"
-  "$android_cli" update --no-metrics 2>/dev/null
-  android_updated=true
 fi
+update_android_cli
 
 if [ ! -d "$android_home/platforms/$platform" ] || [ ! -d "$android_home/platform-tools" ]; then
   update_android_cli

@@ -38,9 +38,38 @@ jobs:
       - name: Resolve managed device cache key
         id: gmd
         run: |
+          SDK=$(grep -oP 'sdkVersion\s*=\s*\K\d+' baselineprofile/build.gradle.kts)
           echo "agp=$(grep -oP '^agp = "\K[^"]+' gradle/libs.versions.toml)" >> "$GITHUB_OUTPUT"
-          echo "sdk=$(grep -oP 'sdkVersion\s*=\s*\K\d+' baselineprofile/build.gradle.kts)" >> "$GITHUB_OUTPUT"
+          echo "sdk=$SDK" >> "$GITHUB_OUTPUT"
           echo "android_home=$ANDROID_HOME" >> "$GITHUB_OUTPUT"
+          python3 - "$SDK" >> "$GITHUB_OUTPUT" <<'PY'
+          import sys, urllib.request, xml.etree.ElementTree as ET
+
+          def rev(url, target, channel=None):
+              try:
+                  with urllib.request.urlopen(url, timeout=15) as r:
+                      root = ET.fromstring(r.read())
+                  best = ()
+                  for pkg in root.findall(".//remotePackage"):
+                      if pkg.attrib.get("path") != target:
+                          continue
+                      ch = pkg.find("channelRef")
+                      if channel and ch is not None and ch.attrib.get("ref") != channel:
+                          continue
+                      rv = pkg.find("revision")
+                      if rv is None:
+                          continue
+                      nums = tuple(int(rv.findtext(k)) for k in ("major", "minor", "micro") if rv.findtext(k))
+                      if nums > best:
+                          best = nums
+                  return ".".join(map(str, best)) if best else "default"
+              except Exception:
+                  return "default"
+
+          sdk = sys.argv[1]
+          print(f"emulator={rev('https://dl.google.com/android/repository/repository2-3.xml', 'emulator', 'channel-0')}")
+          print(f"image={rev('https://dl.google.com/android/repository/sys-img/google_apis/sys-img2-3.xml', f'system-images;android-{sdk}.0;google_apis_ps16k;x86_64')}")
+          PY
           rm -rf "$ANDROID_HOME/emulator"
 
       - name: Restore managed device
@@ -51,7 +80,7 @@ jobs:
             ${{ steps.gmd.outputs.android_home }}/emulator
             ${{ steps.gmd.outputs.android_home }}/system-images/android-${{ steps.gmd.outputs.sdk }}.0/google_apis_ps16k
             ~/.android/avd/gradle-managed
-          key: gmd-v1-agp-${{ steps.gmd.outputs.agp }}-${{ hashFiles('baselineprofile/build.gradle.kts') }}
+          key: gmd-v2-agp-${{ steps.gmd.outputs.agp }}-emu-${{ steps.gmd.outputs.emulator }}-img-${{ steps.gmd.outputs.image }}-${{ hashFiles('baselineprofile/build.gradle.kts') }}
 
       - name: Enable KVM
         run: |
@@ -119,6 +148,33 @@ jobs:
         id: tv
         run: |
           echo "android_home=$ANDROID_HOME" >> "$GITHUB_OUTPUT"
+          python3 - >> "$GITHUB_OUTPUT" <<'PY'
+          import urllib.request, xml.etree.ElementTree as ET
+
+          def rev(url, target, channel=None):
+              try:
+                  with urllib.request.urlopen(url, timeout=15) as r:
+                      root = ET.fromstring(r.read())
+                  best = ()
+                  for pkg in root.findall(".//remotePackage"):
+                      if pkg.attrib.get("path") != target:
+                          continue
+                      ch = pkg.find("channelRef")
+                      if channel and ch is not None and ch.attrib.get("ref") != channel:
+                          continue
+                      rv = pkg.find("revision")
+                      if rv is None:
+                          continue
+                      nums = tuple(int(rv.findtext(k)) for k in ("major", "minor", "micro") if rv.findtext(k))
+                      if nums > best:
+                          best = nums
+                  return ".".join(map(str, best)) if best else "default"
+              except Exception:
+                  return "default"
+
+          print(f"emulator={rev('https://dl.google.com/android/repository/repository2-3.xml', 'emulator', 'channel-0')}")
+          print(f"image={rev('https://dl.google.com/android/repository/sys-img/google-tv/sys-img2-3.xml', 'system-images;android-36;google-tv-ps16k;x86_64')}")
+          PY
           rm -rf "$ANDROID_HOME/emulator"
 
       - name: Restore Android TV emulator
@@ -127,14 +183,14 @@ jobs:
         with:
           path: |
             ${{ steps.tv.outputs.android_home }}/emulator
-            ${{ steps.tv.outputs.android_home }}/system-images/android-36/android-tv
-          key: tv-emulator-v1-android-36-android-tv-x86_64
+            ${{ steps.tv.outputs.android_home }}/system-images/android-36/google-tv-ps16k
+          key: tv-emulator-v2-android-36-google-tv-ps16k-x86_64-emu-${{ steps.tv.outputs.emulator }}-img-${{ steps.tv.outputs.image }}
 
       - name: Install Android TV emulator
         if: steps.tv-cache.outputs.cache-hit != 'true'
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator" "system-images;android-36;android-tv;x86_64" > /dev/null
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator" "system-images;android-36;google-tv-ps16k;x86_64" > /dev/null
 
       - name: Save Android TV emulator
         if: steps.tv-cache.outputs.cache-hit != 'true'
@@ -142,7 +198,7 @@ jobs:
         with:
           path: |
             ${{ steps.tv.outputs.android_home }}/emulator
-            ${{ steps.tv.outputs.android_home }}/system-images/android-36/android-tv
+            ${{ steps.tv.outputs.android_home }}/system-images/android-36/google-tv-ps16k
           key: ${{ steps.tv-cache.outputs.cache-primary-key }}
 
       - name: Enable KVM
@@ -162,7 +218,7 @@ jobs:
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
             --force --name tv_4k_api36 \
             --path "$ANDROID_AVD_HOME/tv_4k_api36.avd" \
-            --package "system-images;android-36;android-tv;x86_64" \
+            --package "system-images;android-36;google-tv-ps16k;x86_64" \
             --device tv_4k
           test -f "$ANDROID_AVD_HOME/tv_4k_api36.ini"
           "$ANDROID_HOME/emulator/emulator" -avd tv_4k_api36 \
@@ -228,9 +284,38 @@ jobs:
       - name: Resolve managed device cache key
         id: gmd
         run: |
+          SDK=$(grep -oP 'sdkVersion\s*=\s*\K\d+' baselineprofile/build.gradle.kts)
           echo "agp=$(grep -oP '^agp = "\K[^"]+' gradle/libs.versions.toml)" >> "$GITHUB_OUTPUT"
-          echo "sdk=$(grep -oP 'sdkVersion\s*=\s*\K\d+' baselineprofile/build.gradle.kts)" >> "$GITHUB_OUTPUT"
+          echo "sdk=$SDK" >> "$GITHUB_OUTPUT"
           echo "android_home=$ANDROID_HOME" >> "$GITHUB_OUTPUT"
+          python3 - "$SDK" >> "$GITHUB_OUTPUT" <<'PY'
+          import sys, urllib.request, xml.etree.ElementTree as ET
+
+          def rev(url, target, channel=None):
+              try:
+                  with urllib.request.urlopen(url, timeout=15) as r:
+                      root = ET.fromstring(r.read())
+                  best = ()
+                  for pkg in root.findall(".//remotePackage"):
+                      if pkg.attrib.get("path") != target:
+                          continue
+                      ch = pkg.find("channelRef")
+                      if channel and ch is not None and ch.attrib.get("ref") != channel:
+                          continue
+                      rv = pkg.find("revision")
+                      if rv is None:
+                          continue
+                      nums = tuple(int(rv.findtext(k)) for k in ("major", "minor", "micro") if rv.findtext(k))
+                      if nums > best:
+                          best = nums
+                  return ".".join(map(str, best)) if best else "default"
+              except Exception:
+                  return "default"
+
+          sdk = sys.argv[1]
+          print(f"emulator={rev('https://dl.google.com/android/repository/repository2-3.xml', 'emulator', 'channel-0')}")
+          print(f"image={rev('https://dl.google.com/android/repository/sys-img/google_apis/sys-img2-3.xml', f'system-images;android-{sdk}.0;google_apis_ps16k;x86_64')}")
+          PY
           rm -rf "$ANDROID_HOME/emulator"
 
       - name: Restore managed device
@@ -240,7 +325,7 @@ jobs:
             ${{ steps.gmd.outputs.android_home }}/emulator
             ${{ steps.gmd.outputs.android_home }}/system-images/android-${{ steps.gmd.outputs.sdk }}.0/google_apis_ps16k
             ~/.android/avd/gradle-managed
-          key: gmd-v1-agp-${{ steps.gmd.outputs.agp }}-${{ hashFiles('baselineprofile/build.gradle.kts') }}
+          key: gmd-v2-agp-${{ steps.gmd.outputs.agp }}-emu-${{ steps.gmd.outputs.emulator }}-img-${{ steps.gmd.outputs.image }}-${{ hashFiles('baselineprofile/build.gradle.kts') }}
 
       - name: Enable KVM
         run: |
