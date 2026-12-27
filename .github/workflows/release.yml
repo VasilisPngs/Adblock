@@ -155,7 +155,10 @@ jobs:
         timeout-minutes: 30
         run: |
           export ANDROID_AVD_HOME="$HOME/.android/avd"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
           mkdir -p "$ANDROID_AVD_HOME"
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          "$ADB" start-server
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
             --force --name tv_api36 \
             --path "$ANDROID_AVD_HOME/tv_api36.avd" \
@@ -163,21 +166,22 @@ jobs:
             --device tv_1080p
           test -f "$ANDROID_AVD_HOME/tv_api36.ini"
           "$ANDROID_HOME/emulator/emulator" -avd tv_api36 \
-            -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot-save -memory 4096 \
+            -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot-load -no-snapshot-save -memory 4096 \
             > /tmp/tv-emulator.log 2>&1 &
           EMU_PID=$!
-          trap 'adb emu kill >/dev/null 2>&1 || true; kill "$EMU_PID" >/dev/null 2>&1 || true' EXIT
+          trap '"$ADB" emu kill >/dev/null 2>&1 || true; kill "$EMU_PID" >/dev/null 2>&1 || true' EXIT
           for _ in $(seq 1 180); do
             kill -0 "$EMU_PID"
-            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && adb shell pm path android >/dev/null 2>&1; then
+            if [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && "$ADB" shell pm path android >/dev/null 2>&1; then
               break
             fi
             sleep 2
           done
-          test "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1"
-          adb shell svc power stayon true
-          adb shell settings put secure screensaver_enabled 0
-          adb shell input keyevent KEYCODE_WAKEUP
+          "$ADB" devices -l
+          test "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1"
+          "$ADB" shell svc power stayon true
+          "$ADB" shell settings put secure screensaver_enabled 0
+          "$ADB" shell input keyevent KEYCODE_WAKEUP
           ./gradlew :app:connectedDebugAndroidTest
 
       - name: Upload TV screenshots
@@ -191,6 +195,7 @@ jobs:
       - name: Show TV test results
         if: failure()
         run: |
+          "$ANDROID_HOME/platform-tools/adb" devices -l || true
           find . -path '*/build/outputs/androidTest-results/*' -name '*.xml' -exec cat {} +
           find . -path '*/build/*' -name 'logcat-*.txt' -exec tail -n 200 {} +
           tail -n 100 /tmp/tv-emulator.log 2>/dev/null || true
