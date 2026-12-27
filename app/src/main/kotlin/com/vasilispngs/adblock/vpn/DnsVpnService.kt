@@ -234,7 +234,6 @@ class DnsVpnService : VpnService() {
         }
         doh.resolve(url, query.message) { result ->
             if (this.tunnel !== tunnel) return@resolve
-            if (result is DohResult.Answer && url == server) cache.put(query.message, result.message)
             val message = (result as? DohResult.Answer)?.message ?: serverFailure(query.message)
             writePacket(tunnel, dnsResponsePacket(query, message))
             if (url == server) container.tunnel.report(result)

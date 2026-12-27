@@ -42,34 +42,7 @@ jobs:
           echo "agp=$(grep -oP '^agp = "\K[^"]+' gradle/libs.versions.toml)" >> "$GITHUB_OUTPUT"
           echo "sdk=$SDK" >> "$GITHUB_OUTPUT"
           echo "android_home=$ANDROID_HOME" >> "$GITHUB_OUTPUT"
-          python3 - "$SDK" >> "$GITHUB_OUTPUT" <<'PY'
-          import sys, urllib.request, xml.etree.ElementTree as ET
-
-          def rev(url, target, channel=None):
-              try:
-                  with urllib.request.urlopen(url, timeout=15) as r:
-                      root = ET.fromstring(r.read())
-                  best = ()
-                  for pkg in root.findall(".//remotePackage"):
-                      if pkg.attrib.get("path") != target:
-                          continue
-                      ch = pkg.find("channelRef")
-                      if channel and ch is not None and ch.attrib.get("ref") != channel:
-                          continue
-                      rv = pkg.find("revision")
-                      if rv is None:
-                          continue
-                      nums = tuple(int(rv.findtext(k)) for k in ("major", "minor", "micro") if rv.findtext(k))
-                      if nums > best:
-                          best = nums
-                  return ".".join(map(str, best)) if best else "default"
-              except Exception:
-                  return "default"
-
-          sdk = sys.argv[1]
-          print(f"emulator={rev('https://dl.google.com/android/repository/repository2-3.xml', 'emulator', 'channel-0')}")
-          print(f"image={rev('https://dl.google.com/android/repository/sys-img/google_apis/sys-img2-3.xml', f'system-images;android-{sdk}.0;google_apis_ps16k;x86_64')}")
-          PY
+          python3 .github/scripts/sdk-rev.py gmd "$SDK" >> "$GITHUB_OUTPUT"
           rm -rf "$ANDROID_HOME/emulator"
 
       - name: Restore managed device
@@ -148,33 +121,7 @@ jobs:
         id: tv
         run: |
           echo "android_home=$ANDROID_HOME" >> "$GITHUB_OUTPUT"
-          python3 - >> "$GITHUB_OUTPUT" <<'PY'
-          import urllib.request, xml.etree.ElementTree as ET
-
-          def rev(url, target, channel=None):
-              try:
-                  with urllib.request.urlopen(url, timeout=15) as r:
-                      root = ET.fromstring(r.read())
-                  best = ()
-                  for pkg in root.findall(".//remotePackage"):
-                      if pkg.attrib.get("path") != target:
-                          continue
-                      ch = pkg.find("channelRef")
-                      if channel and ch is not None and ch.attrib.get("ref") != channel:
-                          continue
-                      rv = pkg.find("revision")
-                      if rv is None:
-                          continue
-                      nums = tuple(int(rv.findtext(k)) for k in ("major", "minor", "micro") if rv.findtext(k))
-                      if nums > best:
-                          best = nums
-                  return ".".join(map(str, best)) if best else "default"
-              except Exception:
-                  return "default"
-
-          print(f"emulator={rev('https://dl.google.com/android/repository/repository2-3.xml', 'emulator', 'channel-0')}")
-          print(f"image={rev('https://dl.google.com/android/repository/sys-img/google-tv/sys-img2-3.xml', 'system-images;android-36;google-tv-ps16k;x86_64')}")
-          PY
+          python3 .github/scripts/sdk-rev.py tv >> "$GITHUB_OUTPUT"
           rm -rf "$ANDROID_HOME/emulator"
 
       - name: Restore Android TV emulator
@@ -288,34 +235,7 @@ jobs:
           echo "agp=$(grep -oP '^agp = "\K[^"]+' gradle/libs.versions.toml)" >> "$GITHUB_OUTPUT"
           echo "sdk=$SDK" >> "$GITHUB_OUTPUT"
           echo "android_home=$ANDROID_HOME" >> "$GITHUB_OUTPUT"
-          python3 - "$SDK" >> "$GITHUB_OUTPUT" <<'PY'
-          import sys, urllib.request, xml.etree.ElementTree as ET
-
-          def rev(url, target, channel=None):
-              try:
-                  with urllib.request.urlopen(url, timeout=15) as r:
-                      root = ET.fromstring(r.read())
-                  best = ()
-                  for pkg in root.findall(".//remotePackage"):
-                      if pkg.attrib.get("path") != target:
-                          continue
-                      ch = pkg.find("channelRef")
-                      if channel and ch is not None and ch.attrib.get("ref") != channel:
-                          continue
-                      rv = pkg.find("revision")
-                      if rv is None:
-                          continue
-                      nums = tuple(int(rv.findtext(k)) for k in ("major", "minor", "micro") if rv.findtext(k))
-                      if nums > best:
-                          best = nums
-                  return ".".join(map(str, best)) if best else "default"
-              except Exception:
-                  return "default"
-
-          sdk = sys.argv[1]
-          print(f"emulator={rev('https://dl.google.com/android/repository/repository2-3.xml', 'emulator', 'channel-0')}")
-          print(f"image={rev('https://dl.google.com/android/repository/sys-img/google_apis/sys-img2-3.xml', f'system-images;android-{sdk}.0;google_apis_ps16k;x86_64')}")
-          PY
+          python3 .github/scripts/sdk-rev.py gmd "$SDK" >> "$GITHUB_OUTPUT"
           rm -rf "$ANDROID_HOME/emulator"
 
       - name: Restore managed device
