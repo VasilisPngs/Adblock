@@ -95,6 +95,102 @@ jobs:
           find . -path '*/build/outputs/androidTest-results/*' -name '*.xml' -exec cat {} +
           find . -path '*/build/*' -name 'logcat-*.txt' -exec tail -n 200 {} +
 
+  verify-tv:
+    name: Android TV tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '27'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: true
+
+      - name: Resolve Android TV emulator cache
+        id: tv
+        run: |
+          echo "android_home=$ANDROID_HOME" >> "$GITHUB_OUTPUT"
+          rm -rf "$ANDROID_HOME/emulator"
+
+      - name: Restore Android TV emulator
+        id: tv-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ${{ steps.tv.outputs.android_home }}/emulator
+            ${{ steps.tv.outputs.android_home }}/system-images/android-36/android-tv
+          key: tv-emulator-v1-android-36-android-tv-x86_64
+
+      - name: Install Android TV emulator
+        if: steps.tv-cache.outputs.cache-hit != 'true'
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator" "system-images;android-36;android-tv;x86_64" > /dev/null
+
+      - name: Save Android TV emulator
+        if: steps.tv-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ${{ steps.tv.outputs.android_home }}/emulator
+            ${{ steps.tv.outputs.android_home }}/system-images/android-36/android-tv
+          key: ${{ steps.tv-cache.outputs.cache-primary-key }}
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run Android TV instrumented tests
+        timeout-minutes: 30
+        run: |
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
+            --force --name tv_api36 \
+            --package "system-images;android-36;android-tv;x86_64" \
+            --device tv_1080p
+          "$ANDROID_HOME/emulator/emulator" -avd tv_api36 \
+            -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot-save -memory 4096 \
+            > /tmp/tv-emulator.log 2>&1 &
+          EMU_PID=$!
+          trap 'adb emu kill >/dev/null 2>&1 || true; kill "$EMU_PID" >/dev/null 2>&1 || true' EXIT
+          for _ in $(seq 1 180); do
+            kill -0 "$EMU_PID"
+            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && adb shell pm path android >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1"
+          adb shell svc power stayon true
+          adb shell settings put secure screensaver_enabled 0
+          adb shell input keyevent KEYCODE_WAKEUP
+          ./gradlew :app:connectedDebugAndroidTest
+
+      - name: Upload TV screenshots
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots-tv
+          path: app/build/outputs/connected_android_test_additional_output/**/*.png
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Show TV test results
+        if: failure()
+        run: |
+          find . -path '*/build/outputs/androidTest-results/*' -name '*.xml' -exec cat {} +
+          find . -path '*/build/*' -name 'logcat-*.txt' -exec tail -n 200 {} +
+          tail -n 100 /tmp/tv-emulator.log 2>/dev/null || true
+
   baseline:
     name: Baseline Profile (${{ matrix.test }})
     runs-on: ubuntu-latest
@@ -184,7 +280,7 @@ jobs:
 
   publish:
     name: Build and publish release
-    needs: [verify, baseline]
+    needs: [verify, verify-tv, baseline]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
