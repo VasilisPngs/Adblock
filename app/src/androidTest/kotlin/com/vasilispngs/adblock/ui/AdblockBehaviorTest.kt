@@ -1,5 +1,6 @@
 package com.vasilispngs.adblock.ui
 
+import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.material3.SnackbarHostState
@@ -11,9 +12,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -24,6 +28,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import com.vasilispngs.adblock.R
@@ -67,9 +72,9 @@ class AdblockBehaviorTest {
             }
         }
 
-        compose.onNodeWithText(string(R.string.protection_off)).assertIsDisplayed().performClick()
+        compose.onNodeWithText(string(R.string.protection_off)).assertIsDisplayed().activate()
         assertEquals(true, lastEnabled)
-        compose.onNodeWithText(string(R.string.protection_on)).assertIsDisplayed().performClick()
+        compose.onNodeWithText(string(R.string.protection_on)).assertIsDisplayed().activate()
         assertEquals(false, lastEnabled)
         compose.onNodeWithText(string(R.string.protection_off)).assertIsDisplayed()
     }
@@ -99,9 +104,9 @@ class AdblockBehaviorTest {
             }
         }
 
-        compose.onNodeWithText(string(R.string.protection_off)).performClick()
+        compose.onNodeWithText(string(R.string.protection_off)).activate()
         compose.onNode(hasSetTextAction()).performTextInput(SERVER)
-        compose.onNodeWithText(string(R.string.save)).performClick()
+        compose.onNodeWithText(string(R.string.save)).activate()
 
         assertEquals(SERVER, savedUrl)
         assertTrue(savedEnable)
@@ -138,11 +143,11 @@ class AdblockBehaviorTest {
         compose.onNodeWithText(SERVER, substring = true).assertDoesNotExist()
         compose.onNodeWithText("0123456af2e5", substring = true).assertDoesNotExist()
 
-        compose.onNodeWithText(string(R.string.server_url)).performClick()
+        compose.onNodeWithText(string(R.string.server_url)).activate()
         compose.onNodeWithText(SERVER, substring = true).assertDoesNotExist()
         compose.onNodeWithText(string(R.string.save)).assertIsNotEnabled()
         compose.onNode(hasSetTextAction()).performTextInput(OTHER_SERVER)
-        compose.onNodeWithText(string(R.string.save)).performClick()
+        compose.onNodeWithText(string(R.string.save)).activate()
         assertEquals(OTHER_SERVER, savedUrl)
 
         savedUrl = null
@@ -151,7 +156,7 @@ class AdblockBehaviorTest {
         compose.onNodeWithText(MASKED_OTHER_SERVER).assertIsDisplayed()
         compose.onNodeWithText(OTHER_SERVER, substring = true).assertDoesNotExist()
         compose.onNode(hasSetTextAction()).assertDoesNotExist()
-        compose.onNodeWithText(string(R.string.save)).performClick()
+        compose.onNodeWithText(string(R.string.save)).activate()
         assertEquals(OTHER_SERVER, savedUrl)
         assertTrue(pendingCleared)
     }
@@ -218,19 +223,19 @@ class AdblockBehaviorTest {
 
         val serverFailure = string(R.string.server_not_answering)
         scrollToIfScrollable(hasText(serverFailure, substring = true))
-        compose.onNodeWithText(serverFailure, substring = true).performClick()
+        compose.onNodeWithText(serverFailure, substring = true).activate()
 
         val alwaysOn = string(R.string.always_on_vpn)
         scrollToIfScrollable(hasText(alwaysOn))
-        compose.onNodeWithText(alwaysOn).performClick()
+        compose.onNodeWithText(alwaysOn).activate()
 
         val privateDns = compose.activity.getString(R.string.private_dns_on, PRIVATE_DNS)
         scrollToIfScrollable(hasText(privateDns))
-        compose.onNodeWithText(privateDns).performClick()
+        compose.onNodeWithText(privateDns).activate()
 
         val battery = string(R.string.battery_optimization_on)
         scrollToIfScrollable(hasText(battery))
-        compose.onNodeWithText(battery).performClick()
+        compose.onNodeWithText(battery).activate()
 
         assertTrue(retried)
         assertTrue(vpnOpened)
@@ -261,13 +266,13 @@ class AdblockBehaviorTest {
         }
 
         compose.onNodeWithText(string(R.string.self_update_available)).assertIsDisplayed()
-        compose.onNodeWithText(string(R.string.self_update_action)).performClick()
+        compose.onNodeWithText(string(R.string.self_update_action)).activate()
         assertTrue(updateTriggered)
 
         openSettings()
-        compose.onNodeWithText(string(R.string.theme)).performClick()
-        compose.onNodeWithText(string(R.string.theme_dark)).performClick()
-        compose.onNodeWithText(string(R.string.ok)).performClick()
+        compose.onNodeWithText(string(R.string.theme)).activate()
+        compose.onNodeWithText(string(R.string.theme_dark)).activate()
+        compose.onNodeWithText(string(R.string.ok)).activate()
         assertEquals(ThemeMode.Dark, theme)
     }
 
@@ -349,10 +354,16 @@ class AdblockBehaviorTest {
         compose.onNodeWithText(string(R.string.protection_off)).assertIsDisplayed()
     }
 
+    private fun isTvDevice(): Boolean =
+        compose.activity.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+
+    private fun SemanticsNodeInteraction.activate(): SemanticsNodeInteraction =
+        if (isTvDevice()) performSemanticsAction(SemanticsActions.OnClick) else performClick()
+
     private fun openSettings() {
         val label = string(R.string.settings)
-        if (compose.activity.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)) {
-            compose.onNodeWithText(label).performClick()
+        if (isTvDevice()) {
+            compose.onNode(hasText(label) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
         } else {
             compose.onNodeWithContentDescription(label).performClick()
         }

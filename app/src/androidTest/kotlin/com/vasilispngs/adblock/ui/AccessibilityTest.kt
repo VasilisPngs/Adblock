@@ -10,12 +10,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
 import androidx.core.view.WindowCompat
 import androidx.test.platform.app.InstrumentationRegistry
@@ -91,7 +96,8 @@ class AccessibilityTest {
     fun serverUrl() {
         show(DnsUiState(url = SERVER), SelfUpdate.Idle)
 
-        compose.onNodeWithText(string(R.string.server_url)).performClick()
+        compose.onNodeWithText(string(R.string.server_url)).activate()
+        compose.onNodeWithText(string(R.string.save)).assertExists()
         checkLightAndDark("server_url")
     }
 
@@ -101,7 +107,7 @@ class AccessibilityTest {
 
         openSettings()
         checkLightAndDark("settings")
-        compose.onNodeWithText(string(R.string.theme)).performClick()
+        compose.onNodeWithText(string(R.string.theme)).activate()
         checkLightAndDark("settings_theme")
     }
 
@@ -171,10 +177,16 @@ class AccessibilityTest {
         }
     }
 
+    private fun isTvDevice(): Boolean =
+        compose.activity.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+
+    private fun SemanticsNodeInteraction.activate(): SemanticsNodeInteraction =
+        if (isTvDevice()) performSemanticsAction(SemanticsActions.OnClick) else performClick()
+
     private fun openSettings() {
         val label = string(R.string.settings)
-        if (compose.activity.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)) {
-            compose.onNodeWithText(label).performClick()
+        if (isTvDevice()) {
+            compose.onNode(hasText(label) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
         } else {
             compose.onNodeWithContentDescription(label).performClick()
         }
