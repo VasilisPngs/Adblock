@@ -354,6 +354,55 @@ class AdblockBehaviorTest {
         compose.onNodeWithText(string(R.string.protection_off)).assertIsDisplayed()
     }
 
+    @Test
+    fun tvDpadReachesSelfUpdateSnackbarAndThemeDialog() {
+        var theme by mutableStateOf(ThemeMode.System)
+        var updateTriggered = false
+
+        compose.setContent {
+            val inputModeManager = LocalInputModeManager.current
+            LaunchedEffect(Unit) {
+                inputModeManager.requestInputMode(InputMode.Keyboard)
+            }
+            AdblockTheme(darkTheme = true) {
+                DnsScreen(
+                    uiState = DnsUiState(url = SERVER),
+                    snackbarHostState = remember { SnackbarHostState() },
+                    onEnabledChange = {},
+                    onUrlChange = { _, _ -> },
+                    onPrivateDns = {},
+                    onVpnSettings = {},
+                    themeMode = theme,
+                    onThemeChange = { theme = it },
+                    selfUpdate = SelfUpdate.Available,
+                    onUpdateApp = { updateTriggered = true },
+                    television = true
+                )
+            }
+        }
+
+        compose.waitForIdle()
+        compose.onNodeWithText(string(R.string.self_update_available)).assertIsDisplayed()
+        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) }
+        compose.waitForIdle()
+        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) }
+        compose.waitForIdle()
+        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.waitForIdle()
+        assertTrue(updateTriggered)
+
+        compose.onNode(hasText(string(R.string.settings)) and hasClickAction())
+            .performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithText(string(R.string.theme)).performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithText(string(R.string.theme_dark)).performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithText(string(R.string.ok)).performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        assertEquals(ThemeMode.Dark, theme)
+    }
+
     private fun isTvDevice(): Boolean =
         compose.activity.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
 

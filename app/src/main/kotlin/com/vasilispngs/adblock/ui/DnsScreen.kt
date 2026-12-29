@@ -506,42 +506,70 @@ internal fun DnsScreen(
     }
 
     if (themeDialog) {
-        ThemeDialog(
-            current = themeMode,
-            onDismiss = { themeDialog = false },
-            onSelect = onThemeChange
-        )
+        if (television) {
+            TvThemeDialog(
+                current = themeMode,
+                onDismiss = { themeDialog = false },
+                onSelect = onThemeChange
+            )
+        } else {
+            ThemeDialog(
+                current = themeMode,
+                onDismiss = { themeDialog = false },
+                onSelect = onThemeChange
+            )
+        }
     }
 
     if (proposedUrl != null) {
-        ConfirmUrlDialog(
-            url = proposedUrl,
-            onDismiss = {
-                editing = false
-                enableAfterSave = false
-                onPendingUrlCleared()
-            },
-            onSave = {
-                editing = false
-                enableAfterSave = false
-                onPendingUrlCleared()
-                onUrlChange(proposedUrl, false)
-            }
-        )
+        val dismissProposed = {
+            editing = false
+            enableAfterSave = false
+            onPendingUrlCleared()
+        }
+        val saveProposed = {
+            editing = false
+            enableAfterSave = false
+            onPendingUrlCleared()
+            onUrlChange(proposedUrl, false)
+        }
+        if (television) {
+            TvConfirmUrlDialog(
+                url = proposedUrl,
+                onDismiss = dismissProposed,
+                onSave = saveProposed
+            )
+        } else {
+            ConfirmUrlDialog(
+                url = proposedUrl,
+                onDismiss = dismissProposed,
+                onSave = saveProposed
+            )
+        }
     } else if (editing) {
-        UrlDialog(
-            current = uiState.url,
-            onDismiss = {
-                editing = false
-                enableAfterSave = false
-            },
-            onSave = { url ->
-                val connect = enableAfterSave
-                editing = false
-                enableAfterSave = false
-                onUrlChange(url, connect)
-            }
-        )
+        val dismissEditor = {
+            editing = false
+            enableAfterSave = false
+        }
+        val saveEditor: (String) -> Unit = { url ->
+            val connect = enableAfterSave
+            editing = false
+            enableAfterSave = false
+            onUrlChange(url, connect)
+        }
+        if (television) {
+            TvUrlDialog(
+                current = uiState.url,
+                onDismiss = dismissEditor,
+                onSave = saveEditor
+            )
+        } else {
+            UrlDialog(
+                current = uiState.url,
+                onDismiss = dismissEditor,
+                onSave = saveEditor
+            )
+        }
     }
 }
 
@@ -1077,7 +1105,7 @@ private fun SectionHeader(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun dialogProperties() = DialogProperties(
+internal fun dialogProperties() = DialogProperties(
     blurBehindRadius = DialogBlurRadius,
     scrimAlpha = if (LocalWindowInfo.current.isCrossWindowBlurEnabled) BLURRED_SCRIM_ALPHA else ScrimDefaults.color.alpha
 )
