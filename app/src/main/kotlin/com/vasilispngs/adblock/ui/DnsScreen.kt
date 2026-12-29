@@ -86,6 +86,7 @@ import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.TopAppBarState
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.rememberTooltipState
@@ -93,8 +94,8 @@ import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -102,6 +103,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -152,6 +154,7 @@ import com.vasilispngs.adblock.vpn.DohResult
 import com.vasilispngs.adblock.vpn.TunnelState
 import com.vasilispngs.adblock.vpn.dohUrl
 import com.vasilispngs.adblock.vpn.errorCode
+import com.vasilispngs.adblock.vpn.maskDohUrl
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -361,9 +364,9 @@ internal fun DnsScreen(
     }
 
     val content: @Composable (Screen) -> Unit = { screen ->
-        val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(
-            state = if (screen == Screen.Home) homeBarState else settingsBarState
-        )
+        val listState = if (screen == Screen.Home) homeListState else settingsListState
+        val barState = if (screen == Screen.Home) homeBarState else settingsBarState
+        val (scrollBehavior, canScroll) = rememberCollapsibleScrollBehavior(listState, barState)
         val contentInsets = ScaffoldDefaults.contentWindowInsets.add(overscan.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
         var snackbarHeight by remember { mutableIntStateOf(0) }
         BoxWithConstraints {
@@ -425,7 +428,8 @@ internal fun DnsScreen(
                     Screen.Home -> HomeView(
                         listState = homeListState,
                         barState = homeBarState,
-                        nestedScroll = scrollBehavior.nestedScrollConnection,
+                        nestedScroll = scrollBehavior?.nestedScrollConnection,
+                        canScroll = canScroll,
                         focus = homeFocus,
                         contentPadding = contentPadding,
                         uiState = uiState,
@@ -450,7 +454,8 @@ internal fun DnsScreen(
                     Screen.Settings -> SettingsView(
                         listState = settingsListState,
                         barState = settingsBarState,
-                        nestedScroll = scrollBehavior.nestedScrollConnection,
+                        nestedScroll = scrollBehavior?.nestedScrollConnection,
+                        canScroll = canScroll,
                         focus = settingsFocus,
                         contentPadding = contentPadding,
                         themeMode = themeMode,
@@ -481,25 +486,35 @@ internal fun DnsScreen(
         )
     }
 
-    val dialogUrl = proposedUrl ?: if (editing) uiState.url else null
-    if (dialogUrl != null) {
-        key(proposedUrl) {
-            UrlDialog(
-                current = dialogUrl,
-                onDismiss = {
-                    editing = false
-                    enableAfterSave = false
-                    if (proposedUrl != null) onPendingUrlCleared()
-                },
-                onSave = { url ->
-                    val connect = enableAfterSave && proposedUrl == null
-                    editing = false
-                    enableAfterSave = false
-                    if (proposedUrl != null) onPendingUrlCleared()
-                    onUrlChange(url, connect)
-                }
-            )
-        }
+    if (proposedUrl != null) {
+        ConfirmUrlDialog(
+            url = proposedUrl,
+            onDismiss = {
+                editing = false
+                enableAfterSave = false
+                onPendingUrlCleared()
+            },
+            onSave = {
+                editing = false
+                enableAfterSave = false
+                onPendingUrlCleared()
+                onUrlChange(proposedUrl, false)
+            }
+        )
+    } else if (editing) {
+        UrlDialog(
+            current = uiState.url,
+            onDismiss = {
+                editing = false
+                enableAfterSave = false
+            },
+            onSave = { url ->
+                val connect = enableAfterSave
+                editing = false
+                enableAfterSave = false
+                onUrlChange(url, connect)
+            }
+        )
     }
 }
 
@@ -517,7 +532,8 @@ private enum class HomeRow {
 private fun HomeView(
     listState: LazyListState,
     barState: TopAppBarState,
-    nestedScroll: NestedScrollConnection,
+    nestedScroll: NestedScrollConnection?,
+    canScroll: Boolean,
     focus: FocusRequester,
     contentPadding: PaddingValues,
     uiState: DnsUiState,
@@ -569,9 +585,10 @@ private fun HomeView(
     }
     LazyColumn(
         state = listState,
+        userScrollEnabled = canScroll,
         modifier = Modifier
             .fillMaxSize()
-            .nestedScroll(nestedScroll)
+            .then(if (nestedScroll != null) Modifier.nestedScroll(nestedScroll) else Modifier)
             .focusRequester(focus)
             .focusRestorer(),
         contentPadding = contentPadding,
@@ -653,7 +670,7 @@ private fun HomeView(
                                 text = when {
                                     uiState.checkingUrl -> stringResource(R.string.server_url_checking)
                                     uiState.url.isEmpty() -> stringResource(R.string.server_url_not_set)
-                                    else -> uiState.url
+                                    else -> maskDohUrl(uiState.url)
                                 }
                             )
                         },
@@ -808,7 +825,8 @@ private fun BarAction(
 private fun SettingsView(
     listState: LazyListState,
     barState: TopAppBarState,
-    nestedScroll: NestedScrollConnection,
+    nestedScroll: NestedScrollConnection?,
+    canScroll: Boolean,
     focus: FocusRequester,
     contentPadding: PaddingValues,
     themeMode: ThemeMode,
@@ -824,9 +842,10 @@ private fun SettingsView(
     }
     LazyColumn(
         state = listState,
+        userScrollEnabled = canScroll,
         modifier = Modifier
             .fillMaxSize()
-            .nestedScroll(nestedScroll)
+            .then(if (nestedScroll != null) Modifier.nestedScroll(nestedScroll) else Modifier)
             .focusRequester(focus)
             .focusRestorer(),
         contentPadding = contentPadding,
@@ -851,14 +870,53 @@ private fun SettingsView(
 }
 
 @Composable
+private fun ConfirmUrlDialog(
+    url: String,
+    onDismiss: () -> Unit,
+    onSave: () -> Unit
+) {
+    val parentInput = LocalInputModeManager.current
+    val focus = remember { FocusRequester() }
+    val masked = remember(url) { maskDohUrl(url) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            val dialogInput = LocalInputModeManager.current
+            TextButton(
+                onClick = onSave,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.focusRequester(focus)
+            ) {
+                Text(text = stringResource(R.string.save))
+            }
+            LaunchedEffect(Unit) {
+                if (parentInput.inputMode == InputMode.Keyboard || dialogInput.inputMode == InputMode.Keyboard) {
+                    focus.requestFocus()
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
+                Text(text = stringResource(R.string.cancel))
+            }
+        },
+        title = { Text(text = stringResource(R.string.server_url)) },
+        text = { Text(text = masked) },
+        properties = dialogProperties()
+    )
+}
+
+@Composable
 private fun UrlDialog(
     current: String,
     onDismiss: () -> Unit,
     onSave: (String) -> Unit
 ) {
-    val state = rememberTextFieldState(current)
+    val state = rememberTextFieldState()
     val url = dohUrl(state.text.toString())
     val focus = remember { FocusRequester() }
+    val maskedCurrent = remember(current) { current.takeIf { it.isNotEmpty() }?.let(::maskDohUrl) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -876,30 +934,41 @@ private fun UrlDialog(
         title = { Text(text = stringResource(R.string.server_url)) },
         text = {
             val invalid = state.text.isNotBlank() && url == null
-            OutlinedTextField(
-                state = state,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(focus),
-                shape = OutlinedTextFieldDefaults.roundedShape,
-                colors = OutlinedTextFieldDefaults.tonalColors(),
-                labelPosition = TextFieldLabelPosition.Inside(),
-                label = { Text(text = stringResource(R.string.server_url_label)) },
-                placeholder = { Text(text = stringResource(R.string.server_url_placeholder)) },
-                supportingText = if (invalid) {
-                    { Text(text = stringResource(R.string.server_url_invalid)) }
-                } else {
-                    null
-                },
-                isError = invalid,
-                keyboardOptions = KeyboardOptions(
-                    autoCorrectEnabled = false,
-                    keyboardType = KeyboardType.Uri,
-                    imeAction = ImeAction.Done
-                ),
-                onKeyboardAction = { url?.let(onSave) },
-                lineLimits = TextFieldLineLimits.SingleLine
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(ContentMargin)) {
+                if (maskedCurrent != null) {
+                    Text(text = maskedCurrent)
+                }
+                OutlinedTextField(
+                    state = state,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focus),
+                    shape = OutlinedTextFieldDefaults.roundedShape,
+                    colors = OutlinedTextFieldDefaults.tonalColors(),
+                    labelPosition = TextFieldLabelPosition.Inside(),
+                    label = {
+                        Text(
+                            text = stringResource(
+                                if (maskedCurrent != null) R.string.server_url_new_label else R.string.server_url_label
+                            )
+                        )
+                    },
+                    placeholder = { Text(text = stringResource(R.string.server_url_placeholder)) },
+                    supportingText = if (invalid) {
+                        { Text(text = stringResource(R.string.server_url_invalid)) }
+                    } else {
+                        null
+                    },
+                    isError = invalid,
+                    keyboardOptions = KeyboardOptions(
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Done
+                    ),
+                    onKeyboardAction = { url?.let(onSave) },
+                    lineLimits = TextFieldLineLimits.SingleLine
+                )
+            }
         },
         properties = dialogProperties()
     )
@@ -922,6 +991,7 @@ private fun ThemeDialog(
 ) {
     val parentInput = LocalInputModeManager.current
     val focus = remember { FocusRequester() }
+    val scrollState = rememberScrollState()
     val colors = ListItemDefaults.colors(
         containerColor = Color.Transparent,
         selectedContainerColor = Color.Transparent,
@@ -948,7 +1018,11 @@ private fun ThemeDialog(
         },
         title = { Text(text = stringResource(R.string.theme)) },
         text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(scrollState, enabled = scrollState.canScrollForward || scrollState.canScrollBackward)
+                    .selectableGroup()
+            ) {
                 ThemeMode.entries.forEach { mode ->
                     val selected = mode == current
                     ListItem(
@@ -986,6 +1060,45 @@ private fun dialogProperties() = DialogProperties(
     scrimAlpha = if (LocalWindowInfo.current.isCrossWindowBlurEnabled) BLURRED_SCRIM_ALPHA else ScrimDefaults.color.alpha
 )
 
+@Composable
+private fun rememberCollapsibleScrollBehavior(
+    listState: LazyListState,
+    barState: TopAppBarState
+): Pair<TopAppBarScrollBehavior?, Boolean> {
+    val canScrollState = remember(listState, barState) {
+        derivedStateOf {
+            listState.canScrollForward || listState.canScrollBackward || barState.heightOffset < 0f
+        }
+    }
+    LaunchedEffect(listState, barState) {
+        snapshotFlow {
+            if (barState.heightOffset >= 0f || listState.isScrollInProgress ||
+                listState.canScrollForward || listState.canScrollBackward
+            ) {
+                false
+            } else {
+                val info = listState.layoutInfo
+                val visible = info.visibleItemsInfo
+                val expandedViewport = info.viewportSize.height - info.beforeContentPadding - info.afterContentPadding + barState.heightOffset
+                val contentHeight = if (visible.isEmpty()) 0 else (visible.last().offset + visible.last().size) - visible.first().offset
+                visible.size == info.totalItemsCount && contentHeight <= expandedViewport
+            }
+        }.collect { fitsExpanded ->
+            if (fitsExpanded) {
+                barState.heightOffset = 0f
+                barState.contentOffset = 0f
+            }
+        }
+    }
+    val canScrollLambda = remember(canScrollState) { { canScrollState.value } }
+    val behavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(
+        state = barState,
+        canScroll = canScrollLambda
+    )
+    val canScroll = canScrollState.value
+    return behavior.takeIf { canScroll } to canScroll
+}
+
 private class TopReveal(scope: CoroutineScope, listState: LazyListState, barState: TopAppBarState) {
     val modifier = Modifier.onFocusEvent { state ->
         if (state.hasFocus) scope.reveal(listState, barState)
@@ -999,6 +1112,7 @@ private fun rememberTopReveal(listState: LazyListState, barState: TopAppBarState
 }
 
 private fun CoroutineScope.reveal(listState: LazyListState, barState: TopAppBarState) {
+    if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 && barState.heightOffset == 0f) return
     launch {
         listState.animateScrollToItem(0)
         barState.heightOffset = 0f

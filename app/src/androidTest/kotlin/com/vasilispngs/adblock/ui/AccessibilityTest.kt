@@ -162,7 +162,7 @@ class AccessibilityTest {
     private fun string(@StringRes id: Int): String = compose.activity.getString(id)
 
     private companion object {
-        const val SERVER = "https://adblock.example.workers.dev/dns-query/0123abcd"
+        const val SERVER = "https://adblock.example.workers.dev/dns-query/0123456af2e5"
         const val PRIVATE_DNS = "dns.google"
     }
 }

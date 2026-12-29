@@ -11,7 +11,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -106,6 +108,82 @@ class AdblockBehaviorTest {
     }
 
     @Test
+    fun masksSavedServerUrlAndKeepsEditAndDeepLinkDialogsWriteOnly() {
+        var savedUrl: String? = null
+        var pendingUrl by mutableStateOf<String?>(null)
+        var pendingCleared = false
+
+        compose.setContent {
+            AdblockTheme(darkTheme = true) {
+                DnsScreen(
+                    uiState = DnsUiState(url = SERVER, pendingUrl = pendingUrl),
+                    snackbarHostState = remember { SnackbarHostState() },
+                    onEnabledChange = {},
+                    onUrlChange = { url, _ -> savedUrl = url },
+                    onPendingUrlCleared = {
+                        pendingCleared = true
+                        pendingUrl = null
+                    },
+                    onPrivateDns = {},
+                    onVpnSettings = {},
+                    themeMode = ThemeMode.System,
+                    onThemeChange = {},
+                    selfUpdate = SelfUpdate.Idle,
+                    onUpdateApp = {}
+                )
+            }
+        }
+
+        compose.onNodeWithText(MASKED_SERVER).assertIsDisplayed()
+        compose.onNodeWithText(SERVER, substring = true).assertDoesNotExist()
+        compose.onNodeWithText("0123456af2e5", substring = true).assertDoesNotExist()
+
+        compose.onNodeWithText(string(R.string.server_url)).performClick()
+        compose.onNodeWithText(SERVER, substring = true).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.save)).assertIsNotEnabled()
+        compose.onNode(hasSetTextAction()).performTextInput(OTHER_SERVER)
+        compose.onNodeWithText(string(R.string.save)).performClick()
+        assertEquals(OTHER_SERVER, savedUrl)
+
+        savedUrl = null
+        pendingUrl = OTHER_SERVER
+        compose.waitForIdle()
+        compose.onNodeWithText(MASKED_OTHER_SERVER).assertIsDisplayed()
+        compose.onNodeWithText(OTHER_SERVER, substring = true).assertDoesNotExist()
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.save)).performClick()
+        assertEquals(OTHER_SERVER, savedUrl)
+        assertTrue(pendingCleared)
+    }
+
+    @Test
+    fun disablesScrollingWhenContentFitsScreen() {
+        compose.setContent {
+            AdblockTheme(darkTheme = true) {
+                DnsScreen(
+                    uiState = DnsUiState(url = SERVER),
+                    snackbarHostState = remember { SnackbarHostState() },
+                    onEnabledChange = {},
+                    onUrlChange = { _, _ -> },
+                    onPrivateDns = {},
+                    onVpnSettings = {},
+                    themeMode = ThemeMode.System,
+                    onThemeChange = {},
+                    selfUpdate = SelfUpdate.Idle,
+                    onUpdateApp = {}
+                )
+            }
+        }
+
+        compose.waitForIdle()
+        compose.onNode(hasScrollAction()).assertDoesNotExist()
+
+        compose.onNodeWithContentDescription(string(R.string.settings)).performClick()
+        compose.waitForIdle()
+        compose.onNode(hasScrollAction()).assertDoesNotExist()
+    }
+
+    @Test
     fun warningsAndFailureTriggerExpectedActions() {
         var retried = false
         var vpnOpened = false
@@ -138,21 +216,20 @@ class AdblockBehaviorTest {
             }
         }
 
-        val list = compose.onNode(hasScrollAction())
         val serverFailure = string(R.string.server_not_answering)
-        list.performScrollToNode(hasText(serverFailure, substring = true))
+        scrollToIfScrollable(hasText(serverFailure, substring = true))
         compose.onNodeWithText(serverFailure, substring = true).performClick()
 
         val alwaysOn = string(R.string.always_on_vpn)
-        list.performScrollToNode(hasText(alwaysOn))
+        scrollToIfScrollable(hasText(alwaysOn))
         compose.onNodeWithText(alwaysOn).performClick()
 
         val privateDns = compose.activity.getString(R.string.private_dns_on, PRIVATE_DNS)
-        list.performScrollToNode(hasText(privateDns))
+        scrollToIfScrollable(hasText(privateDns))
         compose.onNodeWithText(privateDns).performClick()
 
         val battery = string(R.string.battery_optimization_on)
-        list.performScrollToNode(hasText(battery))
+        scrollToIfScrollable(hasText(battery))
         compose.onNodeWithText(battery).performClick()
 
         assertTrue(retried)
@@ -231,10 +308,19 @@ class AdblockBehaviorTest {
         compose.onNode(isFocused()).assertIsDisplayed()
     }
 
+    private fun scrollToIfScrollable(matcher: SemanticsMatcher) {
+        if (compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNode(hasScrollAction()).performScrollToNode(matcher)
+        }
+    }
+
     private fun string(@StringRes id: Int): String = compose.activity.getString(id)
 
     private companion object {
-        const val SERVER = "https://adblock.example.workers.dev/dns-query/0123abcd"
+        const val SERVER = "https://adblock.example.workers.dev/dns-query/0123456af2e5"
+        const val MASKED_SERVER = "https://adblock.example.workers.dev/dns-query/••••••••af2e5"
+        const val OTHER_SERVER = "https://adblock.example.workers.dev/dns-query/fedcba987654"
+        const val MASKED_OTHER_SERVER = "https://adblock.example.workers.dev/dns-query/••••••••87654"
         const val PRIVATE_DNS = "dns.google"
     }
 }

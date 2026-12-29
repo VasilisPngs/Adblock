@@ -70,4 +70,40 @@ class DohUrlTest {
         assertEquals(0x12.toByte(), message[0])
         assertEquals(0x34.toByte(), message[1])
     }
+
+    @Test
+    fun `masks private path tokens and queries while keeping public DoH paths intact`() {
+        assertEquals(
+            "https://adblock.vasilispngs.workers.dev/dns-query/••••••••af2e5",
+            maskDohUrl("https://adblock.vasilispngs.workers.dev/dns-query/0123456af2e5")
+        )
+        assertEquals(
+            "https://adblock.example.workers.dev/dns-query/••••••••",
+            maskDohUrl("https://adblock.example.workers.dev/dns-query/0123abcd")
+        )
+        assertEquals(
+            "https://dns.nextdns.io/••••••••",
+            maskDohUrl("https://dns.nextdns.io/abc123")
+        )
+        assertEquals(
+            "https://dns.nextdns.io/••••••••",
+            maskDohUrl("https://dns.nextdns.io/abc123/MyPhone")
+        )
+        assertEquals(
+            "https://dns.example:8443/dns-query/••••••••af2e5?••••••••",
+            maskDohUrl("https://dns.example:8443/dns-query/0123456af2e5?token=secret")
+        )
+        assertEquals(
+            "https://dns.example/dns-query?••••••••",
+            maskDohUrl("https://dns.example/dns-query?token=secret")
+        )
+        assertEquals(
+            "https://cloudflare-dns.com/dns-query",
+            maskDohUrl("https://cloudflare-dns.com/dns-query")
+        )
+        assertEquals(
+            "https://[2606:4700:4700::1111]/dns-query",
+            maskDohUrl("https://[2606:4700:4700::1111]/dns-query")
+        )
+    }
 }

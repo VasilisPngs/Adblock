@@ -40,5 +40,37 @@ internal fun dohProbeQuery(server: String): ByteArray {
     return addressQuery(if (host.isEmpty() || host.startsWith('[') || isIpv4Literal(host)) PROBE_HOST else host)
 }
 
+internal fun maskDohUrl(url: String): String {
+    val uri = runCatching { URI(url) }.getOrNull() ?: return url
+    val scheme = uri.scheme ?: return url
+    val authority = uri.rawAuthority ?: return url
+    val maskedPath = maskPath(uri.rawPath.orEmpty())
+    val maskedQuery = if (uri.rawQuery != null) "?$MASK_DOTS" else ""
+    return "$scheme://$authority$maskedPath$maskedQuery"
+}
+
+private fun maskPath(path: String): String {
+    if (path.isEmpty() || path == "/") return path
+    val trailingSlash = path.endsWith('/')
+    val segments = path.trim('/').split('/').filter(String::isNotEmpty)
+    if (segments.isEmpty()) return path
+    if (segments.size == 1 && segments[0].equals(STANDARD_DOH_PATH, ignoreCase = true)) {
+        return path
+    }
+    val secretIndex = if (segments[0].equals(STANDARD_DOH_PATH, ignoreCase = true)) 1 else 0
+    val prefix = if (secretIndex == 1) "/${segments[0]}/" else "/"
+    val maskedSecret = if (segments.size == secretIndex + 1) {
+        val token = segments[secretIndex]
+        if (token.length > MIN_TAIL_SOURCE_LENGTH) "$MASK_DOTS${token.takeLast(VISIBLE_TAIL_LENGTH)}" else MASK_DOTS
+    } else {
+        MASK_DOTS
+    }
+    return if (trailingSlash) "$prefix$maskedSecret/" else "$prefix$maskedSecret"
+}
+
 private const val HTTPS_SCHEME_LENGTH = 5
 private const val PROBE_HOST = "example.com"
+private const val STANDARD_DOH_PATH = "dns-query"
+private const val MASK_DOTS = "••••••••"
+private const val VISIBLE_TAIL_LENGTH = 5
+private const val MIN_TAIL_SOURCE_LENGTH = 8
