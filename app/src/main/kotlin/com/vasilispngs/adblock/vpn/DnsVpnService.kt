@@ -18,7 +18,6 @@ import androidx.core.net.toUri
 import com.vasilispngs.adblock.MainActivity
 import com.vasilispngs.adblock.R
 import com.vasilispngs.adblock.appContainer
-import com.vasilispngs.adblock.ui.withCode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -403,7 +402,7 @@ class DnsVpnService : VpnService() {
 
 private fun Notification.Builder.serverStatus(host: String?, failure: DohResult?, resources: Resources): Notification.Builder =
     if (host != null && failure != null) {
-        val text = resources.getString(R.string.server_not_answering_host, host).withCode(failure.errorCode(), resources)
+        val text = resources.getString(R.string.server_not_answering_host, host)
         setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
     } else {
         setContentText(host)

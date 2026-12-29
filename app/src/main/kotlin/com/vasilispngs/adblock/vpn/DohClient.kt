@@ -5,8 +5,6 @@ import android.net.http.HttpException
 import android.net.http.NetworkException
 import android.net.http.UrlRequest
 import android.net.http.UrlResponseInfo
-import com.vasilispngs.adblock.data.ErrorCode
-import com.vasilispngs.adblock.data.errorCode
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
@@ -26,21 +24,12 @@ private const val MAX_POOLED_BUFFERS = 16
 private const val QR = 0x80
 private const val REQUEST_TIMEOUT_MILLIS = 5_000L
 private const val MAX_IN_FLIGHT = 128
-private const val ERROR_TIMED_OUT = "ERROR_TIMED_OUT"
-private const val ERROR_OVERLOADED = "ERROR_OVERLOADED"
 
 sealed interface DohResult {
     class Answer(val message: ByteArray) : DohResult
     data class Rejected(val status: Int) : DohResult
     data object Failed : DohResult
-    data class Unreachable(val code: ErrorCode) : DohResult
-}
-
-internal fun DohResult.errorCode(): ErrorCode? = when (this) {
-    is DohResult.Answer -> null
-    is DohResult.Rejected -> ErrorCode.Http(status)
-    DohResult.Failed -> ErrorCode.Http(HTTP_OK)
-    is DohResult.Unreachable -> code
+    data object Unreachable : DohResult
 }
 
 internal fun dnsAnswer(query: ByteArray, response: ByteArray): DohResult =
@@ -64,7 +53,7 @@ class DohClient(
     fun resolve(url: String, query: ByteArray, onResult: (DohResult) -> Unit) {
         if (inFlight.incrementAndGet() > maxInFlight) {
             inFlight.decrementAndGet()
-            onResult(DohResult.Unreachable(ErrorCode.Named(ERROR_OVERLOADED)))
+            onResult(DohResult.Unreachable)
             return
         }
         val call = Call(url, query, onResult) { tracked ->
@@ -144,12 +133,12 @@ class DohClient(
                     if (synchronized(lock) { finished }) return@execute
                     try {
                         start()
-                    } catch (exception: Exception) {
-                        if (cancelCall()) onResult(DohResult.Unreachable(exception.errorCode()))
+                    } catch (_: Exception) {
+                        if (cancelCall()) onResult(DohResult.Unreachable)
                     }
                 }
-            } catch (exception: Exception) {
-                if (cancelCall()) onResult(DohResult.Unreachable(exception.errorCode()))
+            } catch (_: Exception) {
+                if (cancelCall()) onResult(DohResult.Unreachable)
             }
         }
 
@@ -208,7 +197,7 @@ class DohClient(
             if (retry) {
                 try {
                     start()
-                } catch (throwable: Throwable) {
+                } catch (_: Throwable) {
                     synchronized(lock) {
                         if (finished) return
                         finished = true
@@ -216,11 +205,11 @@ class DohClient(
                         currentRequest = null
                     }
                     onRelease(this)
-                    onResult(DohResult.Unreachable(throwable.errorCode()))
+                    onResult(DohResult.Unreachable)
                 }
             } else {
                 onRelease(this)
-                onResult(DohResult.Unreachable(error.errorCode()))
+                onResult(DohResult.Unreachable)
             }
         }
 
@@ -245,7 +234,7 @@ class DohClient(
             }
             onRelease(this)
             toCancel?.cancel()
-            onResult(DohResult.Unreachable(ErrorCode.Named(ERROR_TIMED_OUT)))
+            onResult(DohResult.Unreachable)
         }
     }
 

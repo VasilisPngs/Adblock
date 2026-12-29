@@ -5,5 +5,5 @@ sealed interface SelfUpdate {
     data object Available : SelfUpdate
     data object Downloading : SelfUpdate
     data object Installing : SelfUpdate
-    data class Failed(val code: ErrorCode?) : SelfUpdate
+    data object Failed : SelfUpdate
 }

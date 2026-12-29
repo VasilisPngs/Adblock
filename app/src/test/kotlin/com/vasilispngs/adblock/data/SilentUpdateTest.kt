@@ -62,7 +62,7 @@ class SilentUpdateTest {
             status(PackageInstaller.STATUS_FAILURE_ABORTED, "INSTALL_FAILED_ABORTED: User rejected permissions")
         )
 
-        assertEquals(SelfUpdate.Failed(ErrorCode.Named("INSTALL_FAILED_ABORTED")), commit())
+        assertEquals(SelfUpdate.Failed, commit())
         assertEquals(listOf(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED), Installer.requested)
     }
 
@@ -70,14 +70,14 @@ class SilentUpdateTest {
     fun `reports failure when the system refuses to open a session`() = runTest {
         Installer.failure = SecurityException("Denied")
 
-        assertEquals(SelfUpdate.Failed(ErrorCode.Named("SecurityException")), commit())
+        assertEquals(SelfUpdate.Failed, commit())
     }
 
     @Test
     fun `fails without hanging when pending user action omits confirmation intent`() = runTest {
         Session.statuses += listOf(status(PackageInstaller.STATUS_PENDING_USER_ACTION))
 
-        assertEquals(SelfUpdate.Failed(null), commit())
+        assertEquals(SelfUpdate.Failed, commit())
         assertEquals(listOf(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED), Installer.requested)
     }
 
@@ -101,7 +101,7 @@ class SilentUpdateTest {
             yield()
         }
 
-        assertEquals(SelfUpdate.Failed(null), result.await())
+        assertEquals(SelfUpdate.Failed, result.await())
         assertNull(updater.confirmation.value)
     }
 

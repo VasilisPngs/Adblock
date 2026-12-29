@@ -1,6 +1,5 @@
 package com.vasilispngs.adblock.vpn
 
-import com.vasilispngs.adblock.data.ErrorCode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -27,21 +26,21 @@ class DnsTunnelTest {
     @Test
     fun `reports unreachable only after repeated failures while online`() {
         tunnel.setOnline(false)
-        repeat(3) { tunnel.report(UNREACHABLE) }
+        repeat(3) { tunnel.report(DohResult.Unreachable) }
         assertNull(tunnel.serverFailure.value)
 
         tunnel.setOnline(true)
-        tunnel.report(UNREACHABLE)
-        tunnel.report(UNREACHABLE)
+        tunnel.report(DohResult.Unreachable)
+        tunnel.report(DohResult.Unreachable)
         assertNull(tunnel.serverFailure.value)
 
         tunnel.report(DohResult.Answer(ByteArray(12)))
-        tunnel.report(UNREACHABLE)
-        tunnel.report(UNREACHABLE)
+        tunnel.report(DohResult.Unreachable)
+        tunnel.report(DohResult.Unreachable)
         assertNull(tunnel.serverFailure.value)
 
-        tunnel.report(UNREACHABLE)
-        assertEquals(UNREACHABLE, tunnel.serverFailure.value)
+        tunnel.report(DohResult.Unreachable)
+        assertEquals(DohResult.Unreachable, tunnel.serverFailure.value)
 
         tunnel.setOnline(false)
         assertNull(tunnel.serverFailure.value)
@@ -50,8 +49,8 @@ class DnsTunnelTest {
     @Test
     fun `reports immediate unreachable probe failure while online`() {
         tunnel.setOnline(true)
-        tunnel.report(UNREACHABLE, immediate = true)
-        assertEquals(UNREACHABLE, tunnel.serverFailure.value)
+        tunnel.report(DohResult.Unreachable, immediate = true)
+        assertEquals(DohResult.Unreachable, tunnel.serverFailure.value)
     }
 
     @Test
@@ -59,7 +58,7 @@ class DnsTunnelTest {
         tunnel.setOnline(true)
         tunnel.report(DohResult.Rejected(429))
         tunnel.setOnline(false)
-        tunnel.report(UNREACHABLE)
+        tunnel.report(DohResult.Unreachable)
         assertEquals(DohResult.Rejected(429), tunnel.serverFailure.value)
     }
 
@@ -72,9 +71,5 @@ class DnsTunnelTest {
         tunnel.report(DohResult.Failed)
         tunnel.serverChanged()
         assertNull(tunnel.serverFailure.value)
-    }
-
-    private companion object {
-        val UNREACHABLE = DohResult.Unreachable(ErrorCode.Named("ERROR_TIMED_OUT"))
     }
 }

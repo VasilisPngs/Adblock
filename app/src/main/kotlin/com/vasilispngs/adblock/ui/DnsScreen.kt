@@ -147,13 +147,11 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.ui.NavDisplay
 import androidx.window.core.layout.WindowSizeClass
 import com.vasilispngs.adblock.R
-import com.vasilispngs.adblock.data.ErrorCode
 import com.vasilispngs.adblock.data.SelfUpdate
 import com.vasilispngs.adblock.data.ThemeMode
 import com.vasilispngs.adblock.vpn.DohResult
 import com.vasilispngs.adblock.vpn.TunnelState
 import com.vasilispngs.adblock.vpn.dohUrl
-import com.vasilispngs.adblock.vpn.errorCode
 import com.vasilispngs.adblock.vpn.maskDohUrl
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -321,8 +319,8 @@ internal fun DnsScreen(
                 message = resources.getString(R.string.self_update_installing),
                 duration = SnackbarDuration.Indefinite
             )
-            is SelfUpdate.Failed -> snackbarHostState.showSnackbar(
-                message = resources.getString(R.string.self_update_failed).withCode(selfUpdate.code, resources),
+            SelfUpdate.Failed -> snackbarHostState.showSnackbar(
+                message = resources.getString(R.string.self_update_failed),
                 actionLabel = resources.getString(R.string.try_again),
                 duration = SnackbarDuration.Indefinite
             )
@@ -686,7 +684,7 @@ private fun HomeView(
                 }
 
                 HomeRow.ServerFailure -> {
-                    val failure = uiState.serverFailure ?: return@itemsIndexed
+                    uiState.serverFailure ?: return@itemsIndexed
                     SegmentedListItem(
                         onClick = onRetryServer,
                         enabled = !uiState.checkingServer,
@@ -697,7 +695,7 @@ private fun HomeView(
                         supportingContent = { Text(text = stringResource(R.string.server_not_answering_description)) },
                         trailingContent = rememberTrailingSpinner(uiState.checkingServer)
                     ) {
-                        Text(text = stringResource(R.string.server_not_answering).withCode(failure.errorCode(), LocalResources.current))
+                        Text(text = stringResource(R.string.server_not_answering))
                     }
                 }
 
@@ -1151,16 +1149,8 @@ private fun DohResult.text(resources: Resources): String =
     if (this is DohResult.Rejected) {
         resources.getString(R.string.server_rejected, status)
     } else {
-        resources.getString(R.string.server_unreachable).withCode(errorCode(), resources)
+        resources.getString(R.string.server_unreachable)
     }
-
-internal fun String.withCode(code: ErrorCode?, resources: Resources): String =
-    code?.let { resources.getString(R.string.error_with_code, this, it.text(resources)) } ?: this
-
-private fun ErrorCode.text(resources: Resources): String = when (this) {
-    is ErrorCode.Http -> resources.getString(R.string.error_code_http, status)
-    is ErrorCode.Named -> name
-}
 
 private fun askForNotifications(context: Context, activity: Activity?): Boolean =
     context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&

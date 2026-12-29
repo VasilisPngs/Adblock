@@ -97,7 +97,7 @@ class SelfUpdater(
     fun update() {
         synchronized(lock) {
             if (release == null) return
-            if (state.value != SelfUpdate.Available && state.value !is SelfUpdate.Failed) return
+            if (state.value != SelfUpdate.Available && state.value != SelfUpdate.Failed) return
             val checking = work
             state.value = SelfUpdate.Downloading
             work = scope.launch {
@@ -166,7 +166,7 @@ class SelfUpdater(
                 }
                 else -> {
                     rateLimitUntil(connection)?.let { nextCheckAt = it }
-                    throw HttpStatusException(code)
+                    throw IOException("HTTP $code")
                 }
             }
         } finally {
@@ -188,14 +188,14 @@ class SelfUpdater(
         } catch (exception: CancellationException) {
             apk.delete()
             throw exception
-        } catch (exception: IOException) {
+        } catch (_: IOException) {
             apk.delete()
-            state.value = SelfUpdate.Failed(exception.errorCode())
+            state.value = SelfUpdate.Failed
             return false
         }
         if (!downloaded) {
             apk.delete()
-            state.value = SelfUpdate.Failed(null)
+            state.value = SelfUpdate.Failed
         }
         return downloaded
     }
@@ -212,8 +212,8 @@ class SelfUpdater(
             marker.delete()
             apk.delete()
             throw exception
-        } catch (exception: Exception) {
-            SelfUpdate.Failed(exception.errorCode())
+        } catch (_: Exception) {
+            SelfUpdate.Failed
         }
         if (failure != null) {
             marker.delete()
@@ -232,8 +232,8 @@ class SelfUpdater(
         }
         val id = try {
             installer.createSession(params)
-        } catch (exception: Exception) {
-            return SelfUpdate.Failed(exception.errorCode())
+        } catch (_: Exception) {
+            return SelfUpdate.Failed
         }
         val action = "${context.packageName}.SELF_UPDATE_$id"
         val result = CompletableDeferred<Intent>()
@@ -282,9 +282,9 @@ class SelfUpdater(
         } catch (exception: CancellationException) {
             val _ = runCatching { installer.abandonSession(id) }
             throw exception
-        } catch (exception: Exception) {
+        } catch (_: Exception) {
             val _ = runCatching { installer.abandonSession(id) }
-            return SelfUpdate.Failed(exception.errorCode())
+            return SelfUpdate.Failed
         } finally {
             synchronized(lock) { confirmationFail = null }
             pendingConfirmation.value = null
@@ -296,7 +296,7 @@ class SelfUpdater(
             code == PackageInstaller.STATUS_FAILURE_ABORTED && !prompted &&
                 requireUserAction == PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED ->
                 commit(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
-            else -> SelfUpdate.Failed(installerCode(status))
+            else -> SelfUpdate.Failed
         }
     }
 
@@ -337,7 +337,7 @@ class SelfUpdater(
             if (cause is CancellationException) connection.disconnect()
         }
         try {
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) throw HttpStatusException(connection.responseCode)
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) throw IOException("HTTP ${connection.responseCode}")
             return connection.inputStream.use(read)
         } finally {
             onCancel?.dispose()
@@ -349,11 +349,6 @@ class SelfUpdater(
         val uri = runCatching { URI(url) }.getOrNull() ?: return false
         return uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrEmpty()
     }
-
-    private fun installerCode(status: Intent): ErrorCode? =
-        status.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
-            ?.let { INSTALL_STATUS_PATTERN.find(it)?.value }
-            ?.let(ErrorCode::Named)
 
     private companion object {
         const val TIMEOUT_MILLIS = 30_000
@@ -368,7 +363,6 @@ class SelfUpdater(
         const val RATE_LIMIT_RESET = "X-RateLimit-Reset"
         val GITHUB_HEADERS = mapOf("Accept" to "application/vnd.github+json", "X-GitHub-Api-Version" to "2026-03-10")
         val MAX_AGE_PATTERN = Regex("(?:^|[,\\s])max-age=(\\d+)", RegexOption.IGNORE_CASE)
-        val INSTALL_STATUS_PATTERN = Regex("^INSTALL_[A-Z_]+")
     }
 }
 

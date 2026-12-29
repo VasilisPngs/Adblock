@@ -90,7 +90,7 @@ class DnsTunnel(private val context: Context) {
             online = value
             if (!value) {
                 unreachableCount = 0
-                if (_serverFailure.value is DohResult.Unreachable) _serverFailure.value = null
+                if (_serverFailure.value == DohResult.Unreachable) _serverFailure.value = null
             }
         }
     }
@@ -106,7 +106,7 @@ class DnsTunnel(private val context: Context) {
                     unreachableCount = 0
                     _serverFailure.value = result
                 }
-                is DohResult.Unreachable -> {
+                DohResult.Unreachable -> {
                     if (!online) return
                     unreachableCount++
                     if (immediate || _serverFailure.value != null || unreachableCount >= UNREACHABLE_THRESHOLD) {
