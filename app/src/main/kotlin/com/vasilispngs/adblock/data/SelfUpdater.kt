@@ -65,6 +65,7 @@ class SelfUpdater(
     @Volatile
     private var cleaned = false
     private var work: Job? = null
+    private var confirmationFail: Pair<Intent, () -> Unit>? = null
 
     val status: StateFlow<SelfUpdate> = state.asStateFlow()
     val confirmation: StateFlow<Intent?> = pendingConfirmation.asStateFlow()
@@ -82,9 +83,11 @@ class SelfUpdater(
                     ReleaseCheck.Unchanged
                 }
                 if (result is ReleaseCheck.Found) {
-                    release = result.release
-                    if (state.value != SelfUpdate.Downloading) {
-                        state.value = if (result.release == null) SelfUpdate.Idle else SelfUpdate.Available
+                    synchronized(lock) {
+                        release = result.release
+                        if (state.value != SelfUpdate.Downloading && state.value != SelfUpdate.Installing) {
+                            state.value = if (result.release == null) SelfUpdate.Idle else SelfUpdate.Available
+                        }
                     }
                 }
             }
@@ -111,6 +114,18 @@ class SelfUpdater(
 
     fun confirmationShown(intent: Intent) {
         pendingConfirmation.compareAndSet(intent, null)
+    }
+
+    fun confirmationFailed(intent: Intent) {
+        pendingConfirmation.compareAndSet(intent, null)
+        val abort = synchronized(lock) {
+            if (confirmationFail?.first === intent) {
+                confirmationFail?.second.also { confirmationFail = null }
+            } else {
+                null
+            }
+        }
+        abort?.invoke()
     }
 
     private suspend fun checkRelease(): ReleaseCheck = withContext(ioDispatcher) {
@@ -227,7 +242,19 @@ class SelfUpdater(
             override fun onReceive(receiverContext: Context, intent: Intent) {
                 if (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE) == PackageInstaller.STATUS_PENDING_USER_ACTION) {
                     prompted = true
-                    pendingConfirmation.value = intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                    val confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                    if (confirm == null) {
+                        val _ = runCatching { installer.abandonSession(id) }
+                        result.complete(Intent().putExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE))
+                    } else {
+                        synchronized(lock) {
+                            confirmationFail = confirm to {
+                                val _ = runCatching { installer.abandonSession(id) }
+                                result.complete(Intent().putExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE))
+                            }
+                        }
+                        pendingConfirmation.value = confirm
+                    }
                 } else {
                     result.complete(intent)
                 }
@@ -259,6 +286,7 @@ class SelfUpdater(
             val _ = runCatching { installer.abandonSession(id) }
             return SelfUpdate.Failed(exception.errorCode())
         } finally {
+            synchronized(lock) { confirmationFail = null }
             pendingConfirmation.value = null
             val _ = runCatching { context.unregisterReceiver(receiver) }
         }

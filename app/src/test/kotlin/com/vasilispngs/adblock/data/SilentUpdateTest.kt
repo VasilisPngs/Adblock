@@ -74,6 +74,38 @@ class SilentUpdateTest {
     }
 
     @Test
+    fun `fails without hanging when pending user action omits confirmation intent`() = runTest {
+        Session.statuses += listOf(status(PackageInstaller.STATUS_PENDING_USER_ACTION))
+
+        assertEquals(SelfUpdate.Failed(null), commit())
+        assertEquals(listOf(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED), Installer.requested)
+    }
+
+    @Test
+    fun `fails without hanging when launching confirmation fails`() = runTest {
+        Session.statuses += listOf(
+            status(PackageInstaller.STATUS_PENDING_USER_ACTION).putExtra(Intent.EXTRA_INTENT, Intent(CONFIRM))
+        )
+        File(context.cacheDir, "Adblock.apk").writeText("apk")
+        val updater = SelfUpdater(context, backgroundScope, { url -> url.openConnection() })
+        val result = async { updater.commit() }
+        while (updater.confirmation.value == null) {
+            shadowOf(Looper.getMainLooper()).idle()
+            yield()
+        }
+        val confirm = checkNotNull(updater.confirmation.value)
+        updater.confirmationShown(confirm)
+        updater.confirmationFailed(confirm)
+        while (!result.isCompleted) {
+            shadowOf(Looper.getMainLooper()).idle()
+            yield()
+        }
+
+        assertEquals(SelfUpdate.Failed(null), result.await())
+        assertNull(updater.confirmation.value)
+    }
+
+    @Test
     fun `confirms a self-update only when the installed APK matches the expected digest`() {
         val source = File(context.cacheDir, "installed.apk").apply { writeText("installed-apk") }
         context.applicationInfo.sourceDir = source.path

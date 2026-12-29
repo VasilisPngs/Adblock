@@ -202,7 +202,16 @@ fun DnsScreen(
         if (result.resultCode == Activity.RESULT_OK) viewModel.connect() else viewModel.cancel()
     }
     val startTunnel = {
-        VpnService.prepare(context)?.let(consent::launch) ?: viewModel.connect()
+        val intent = VpnService.prepare(context)
+        if (intent == null) {
+            viewModel.connect()
+        } else {
+            try {
+                consent.launch(intent)
+            } catch (_: ActivityNotFoundException) {
+                viewModel.cancel()
+            }
+        }
     }
     val activity = LocalActivity.current
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -226,7 +235,9 @@ fun DnsScreen(
     updateConfirmation?.let { confirmation ->
         SideEffect(confirmation) {
             viewModel.updateConfirmationShown(confirmation)
-            val _ = runCatching { context.startActivity(confirmation) }
+            if (runCatching { context.startActivity(confirmation) }.isFailure) {
+                viewModel.updateConfirmationFailed(confirmation)
+            }
         }
     }
 

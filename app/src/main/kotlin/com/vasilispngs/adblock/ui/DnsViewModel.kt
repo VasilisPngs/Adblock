@@ -212,6 +212,8 @@ class DnsViewModel(
 
     fun updateConfirmationShown(intent: Intent) = selfUpdater.confirmationShown(intent)
 
+    fun updateConfirmationFailed(intent: Intent) = selfUpdater.confirmationFailed(intent)
+
     private suspend fun ask(server: String): DohResult = resolve(server, dohProbeQuery(server))
 
     companion object {

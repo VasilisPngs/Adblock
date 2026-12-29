@@ -331,6 +331,7 @@ class DnsVpnService : VpnService() {
             tunnel = null
             wakeWrite = null
             forwardThread = null
+            server = ""
         }
         wake?.let { fd ->
             val _ = runCatching { Os.write(fd, byteArrayOf(1), 0, 1) }

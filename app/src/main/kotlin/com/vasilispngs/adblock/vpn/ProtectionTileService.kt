@@ -14,6 +14,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class ProtectionTileService : TileService() {
+    private var destroyed = false
+
     override fun onStartListening() {
         super.onStartListening()
         val tile = qsTile ?: return
@@ -26,6 +28,11 @@ class ProtectionTileService : TileService() {
     override fun onClick() {
         super.onClick()
         if (isLocked) unlockAndRun(::toggle) else toggle()
+    }
+
+    override fun onDestroy() {
+        destroyed = true
+        super.onDestroy()
     }
 
     private fun toggle() {
@@ -41,7 +48,7 @@ class ProtectionTileService : TileService() {
                         if (tunnel.state.value != TunnelState.Off) return@launch
                         if (validUrl) {
                             tunnel.start()
-                        } else {
+                        } else if (!destroyed) {
                             open(Intent(this@ProtectionTileService, MainActivity::class.java))
                         }
                     }
@@ -55,8 +62,10 @@ class ProtectionTileService : TileService() {
     }
 
     private fun open(intent: Intent) {
-        startActivityAndCollapse(
-            PendingIntent.getActivity(this, 0, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
-        )
+        val _ = runCatching {
+            startActivityAndCollapse(
+                PendingIntent.getActivity(this, 0, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
+            )
+        }
     }
 }
