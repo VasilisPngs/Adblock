@@ -22,6 +22,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -396,7 +397,7 @@ class AdblockBehaviorTest {
         compose.waitForIdle()
         compose.onNodeWithText(string(R.string.theme)).performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
-        compose.onNode(hasText(string(R.string.theme_system)) and isFocused()).assertExists()
+        compose.onNode(hasText(string(R.string.theme_system)) and isSelected() and isFocused()).assertExists()
         compose.onNodeWithText(string(R.string.theme_dark)).performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         compose.onNodeWithText(string(R.string.ok)).performSemanticsAction(SemanticsActions.OnClick)
