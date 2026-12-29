@@ -178,7 +178,7 @@ class AdblockBehaviorTest {
         compose.waitForIdle()
         compose.onNode(hasScrollAction()).assertDoesNotExist()
 
-        compose.onNodeWithContentDescription(string(R.string.settings)).performClick()
+        openSettings()
         compose.waitForIdle()
         compose.onNode(hasScrollAction()).assertDoesNotExist()
     }
@@ -264,7 +264,7 @@ class AdblockBehaviorTest {
         compose.onNodeWithText(string(R.string.self_update_action)).performClick()
         assertTrue(updateTriggered)
 
-        compose.onNodeWithContentDescription(string(R.string.settings)).performClick()
+        openSettings()
         compose.onNodeWithText(string(R.string.theme)).performClick()
         compose.onNodeWithText(string(R.string.theme_dark)).performClick()
         compose.onNodeWithText(string(R.string.ok)).performClick()
@@ -303,9 +303,59 @@ class AdblockBehaviorTest {
         compose.onNode(isFocused()).assertIsDisplayed()
         assertFalse(enabled)
 
-        compose.onNodeWithContentDescription(string(R.string.settings)).performClick()
+        openSettings()
         compose.waitForIdle()
         compose.onNode(isFocused()).assertIsDisplayed()
+    }
+
+    @Test
+    fun tvTwoColumnLayoutNavigatesBetweenProtectionAndSettings() {
+        compose.setContent {
+            val inputModeManager = LocalInputModeManager.current
+            LaunchedEffect(Unit) {
+                inputModeManager.requestInputMode(InputMode.Keyboard)
+            }
+            AdblockTheme(darkTheme = true) {
+                DnsScreen(
+                    uiState = DnsUiState(url = SERVER),
+                    snackbarHostState = remember { SnackbarHostState() },
+                    onEnabledChange = {},
+                    onUrlChange = { _, _ -> },
+                    onPrivateDns = {},
+                    onVpnSettings = {},
+                    themeMode = ThemeMode.System,
+                    onThemeChange = {},
+                    selfUpdate = SelfUpdate.Idle,
+                    onUpdateApp = {},
+                    television = true
+                )
+            }
+        }
+
+        compose.waitForIdle()
+        compose.onNodeWithText(string(R.string.protection_off)).assertIsDisplayed()
+        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionLeft) }
+        compose.waitForIdle()
+        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) }
+        compose.waitForIdle()
+        compose.onNodeWithText(string(R.string.theme)).assertIsDisplayed()
+
+        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionRight) }
+        compose.waitForIdle()
+        compose.onNodeWithText(string(R.string.theme)).assertIsDisplayed()
+
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        compose.onNodeWithText(string(R.string.protection_off)).assertIsDisplayed()
+    }
+
+    private fun openSettings() {
+        val label = string(R.string.settings)
+        if (compose.activity.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)) {
+            compose.onNodeWithText(label).performClick()
+        } else {
+            compose.onNodeWithContentDescription(label).performClick()
+        }
     }
 
     private fun scrollToIfScrollable(matcher: SemanticsMatcher) {

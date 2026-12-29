@@ -1,5 +1,6 @@
 package com.vasilispngs.adblock.ui
 
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
@@ -98,7 +99,7 @@ class AccessibilityTest {
     fun settings() {
         show(DnsUiState(url = SERVER), SelfUpdate.Idle)
 
-        compose.onNodeWithContentDescription(string(R.string.settings)).performClick()
+        openSettings()
         checkLightAndDark("settings")
         compose.onNodeWithText(string(R.string.theme)).performClick()
         checkLightAndDark("settings_theme")
@@ -167,6 +168,15 @@ class AccessibilityTest {
                     onUpdateApp = {}
                 )
             }
+        }
+    }
+
+    private fun openSettings() {
+        val label = string(R.string.settings)
+        if (compose.activity.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)) {
+            compose.onNodeWithText(label).performClick()
+        } else {
+            compose.onNodeWithContentDescription(label).performClick()
         }
     }
 
