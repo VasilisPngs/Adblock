@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -801,9 +802,13 @@ internal fun TvThemeDialog(
 ) {
     val focus = remember { FocusRequester() }
     val scrollState = rememberScrollState()
-    LaunchedEffect(Unit) { focus.requestFocusSafely() }
 
     Dialog(onDismissRequest = onDismiss, properties = dialogProperties()) {
+        val windowInfo = LocalWindowInfo.current
+        LaunchedEffect(Unit) { focus.requestFocusSafely() }
+        LaunchedEffect(windowInfo.isWindowFocused) {
+            if (windowInfo.isWindowFocused) focus.requestFocusSafely()
+        }
         Surface(
             modifier = Modifier.widthIn(min = TvDialogMinWidth, max = TvDialogMaxWidth),
             shape = MaterialTheme.shapes.extraLarge,
@@ -884,9 +889,13 @@ internal fun TvConfirmUrlDialog(
 ) {
     val focus = remember { FocusRequester() }
     val masked = remember(url) { maskDohUrl(url) }
-    LaunchedEffect(Unit) { focus.requestFocusSafely() }
 
     Dialog(onDismissRequest = onDismiss, properties = dialogProperties()) {
+        val windowInfo = LocalWindowInfo.current
+        LaunchedEffect(Unit) { focus.requestFocusSafely() }
+        LaunchedEffect(windowInfo.isWindowFocused) {
+            if (windowInfo.isWindowFocused) focus.requestFocusSafely()
+        }
         Surface(
             modifier = Modifier.widthIn(min = TvDialogMinWidth, max = TvDialogMaxWidth),
             shape = MaterialTheme.shapes.extraLarge,
@@ -951,9 +960,13 @@ internal fun TvUrlDialog(
     val focus = remember { FocusRequester() }
     val maskedCurrent = remember(current) { current.takeIf { it.isNotEmpty() }?.let(::maskDohUrl) }
     val invalid = state.text.isNotBlank() && url == null
-    LaunchedEffect(Unit) { focus.requestFocusSafely() }
 
     Dialog(onDismissRequest = onDismiss, properties = dialogProperties()) {
+        val windowInfo = LocalWindowInfo.current
+        LaunchedEffect(Unit) { focus.requestFocusSafely() }
+        LaunchedEffect(windowInfo.isWindowFocused) {
+            if (windowInfo.isWindowFocused) focus.requestFocusSafely()
+        }
         Surface(
             modifier = Modifier.widthIn(min = TvDialogMinWidth, max = TvDialogMaxWidth),
             shape = MaterialTheme.shapes.extraLarge,
