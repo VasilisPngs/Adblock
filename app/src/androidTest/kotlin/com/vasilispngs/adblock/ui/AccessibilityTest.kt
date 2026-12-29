@@ -116,20 +116,20 @@ class AccessibilityTest {
     }
 
     private fun checkLightAndDark(name: String) {
-        setDark(false)
+        applyTheme(false)
         compose.onRoot().tryPerformAccessibilityChecks()
         screenshot("${name}_light")
-        setDark(true)
+        applyTheme(true)
         compose.onRoot().tryPerformAccessibilityChecks()
         screenshot("${name}_dark")
     }
 
-    private fun setDark(enabled: Boolean) {
-        dark = enabled
+    private fun applyTheme(darkTheme: Boolean) {
+        dark = darkTheme
         compose.runOnUiThread {
             WindowCompat.getInsetsController(compose.activity.window, compose.activity.window.decorView).run {
-                isAppearanceLightStatusBars = !enabled
-                isAppearanceLightNavigationBars = !enabled
+                isAppearanceLightStatusBars = !darkTheme
+                isAppearanceLightNavigationBars = !darkTheme
             }
         }
     }
