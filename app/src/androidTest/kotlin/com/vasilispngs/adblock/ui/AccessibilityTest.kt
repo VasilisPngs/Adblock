@@ -180,13 +180,21 @@ class AccessibilityTest {
     private fun isTvDevice(): Boolean =
         compose.activity.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
 
-    private fun SemanticsNodeInteraction.activate(): SemanticsNodeInteraction =
-        if (isTvDevice()) performSemanticsAction(SemanticsActions.OnClick) else performClick()
+    private fun SemanticsNodeInteraction.activate(): SemanticsNodeInteraction {
+        if (isTvDevice()) {
+            performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitForIdle()
+        } else {
+            performClick()
+        }
+        return this
+    }
 
     private fun openSettings() {
         val label = string(R.string.settings)
         if (isTvDevice()) {
             compose.onNode(hasText(label) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitForIdle()
         } else {
             compose.onNodeWithContentDescription(label).performClick()
         }

@@ -187,6 +187,35 @@ internal fun TvDnsScreen(
                         Spacer(modifier = Modifier.width(paneGap))
 
                         val bottomPadding = TvListHorizontalPadding + with(density) { snackbarHeight.toDp() }
+                        val paneContent: @Composable (Screen) -> Unit = { screen ->
+                            when (screen) {
+                                Screen.Home -> TvProtectionPane(
+                                    listState = homeListState,
+                                    focus = homeFocus,
+                                    focusContent = focusContent,
+                                    onFocusConsumed = { focusContent = false },
+                                    bottomPadding = bottomPadding,
+                                    uiState = uiState,
+                                    onEnabledChange = onEnabledChange,
+                                    onUrl = onUrl,
+                                    onRetryServer = onRetryServer,
+                                    onPrivateDns = onPrivateDns,
+                                    onVpnSettings = onVpnSettings,
+                                    onBatteryOptimization = onBatteryOptimization,
+                                    onAppSettings = onAppSettings
+                                )
+
+                                Screen.Settings -> TvSettingsPane(
+                                    listState = settingsListState,
+                                    focus = settingsFocus,
+                                    focusContent = focusContent,
+                                    onFocusConsumed = { focusContent = false },
+                                    bottomPadding = bottomPadding,
+                                    themeMode = themeMode,
+                                    onTheme = onTheme
+                                )
+                            }
+                        }
                         NavDisplay(
                             backStack = backStack,
                             modifier = Modifier
@@ -199,37 +228,7 @@ internal fun TvDnsScreen(
                             transitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) },
                             popTransitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) },
                             predictivePopTransitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) }
-                        ) { screen ->
-                            NavEntry(screen) {
-                                when (screen) {
-                                    Screen.Home -> TvProtectionPane(
-                                        listState = homeListState,
-                                        focus = homeFocus,
-                                        focusContent = focusContent,
-                                        onFocusConsumed = { focusContent = false },
-                                        bottomPadding = bottomPadding,
-                                        uiState = uiState,
-                                        onEnabledChange = onEnabledChange,
-                                        onUrl = onUrl,
-                                        onRetryServer = onRetryServer,
-                                        onPrivateDns = onPrivateDns,
-                                        onVpnSettings = onVpnSettings,
-                                        onBatteryOptimization = onBatteryOptimization,
-                                        onAppSettings = onAppSettings
-                                    )
-
-                                    Screen.Settings -> TvSettingsPane(
-                                        listState = settingsListState,
-                                        focus = settingsFocus,
-                                        focusContent = focusContent,
-                                        onFocusConsumed = { focusContent = false },
-                                        bottomPadding = bottomPadding,
-                                        themeMode = themeMode,
-                                        onTheme = onTheme
-                                    )
-                                }
-                            }
-                        }
+                        ) { screen -> NavEntry(screen, content = paneContent) }
                     }
                 }
 
