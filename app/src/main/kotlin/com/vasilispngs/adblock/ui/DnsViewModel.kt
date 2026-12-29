@@ -125,7 +125,11 @@ class DnsViewModel(
                 if (result is DohResult.Answer) {
                     serverCheck?.cancel()
                     request.update { it.copy(checkingServer = false) }
+                    val unchanged = dohUrl(preferences.currentUrl()) == normalized
                     preferences.setUrl(normalized)
+                    if (unchanged && tunnel.state.value in Running) {
+                        tunnel.report(result, immediate = true)
+                    }
                     if (connect && tunnel.state.value == TunnelState.Off) {
                         request.update { it.copy(starting = true, readyToConnect = true) }
                     }

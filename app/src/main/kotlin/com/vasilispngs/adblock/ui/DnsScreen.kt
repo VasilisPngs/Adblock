@@ -298,7 +298,6 @@ internal fun DnsScreen(
     val settingsBarState = rememberTopAppBarState()
     val homeFocus = remember { FocusRequester() }
     val settingsFocus = remember { FocusRequester() }
-    val inputModeManager = LocalInputModeManager.current
     val resources = LocalResources.current
     val hasMessage = uiState.failure != null
 
@@ -336,11 +335,11 @@ internal fun DnsScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (inputModeManager.inputMode == InputMode.Keyboard) homeFocus.requestFocus()
+    val goBack: () -> Unit = {
+        if (backStack.size > 1) {
+            val _ = backStack.removeLastOrNull()
+        }
     }
-
-    val goBack: () -> Unit = { backStack.removeLastOrNull() }
     val openSettings: () -> Unit = {
         if (backStack.last() != Screen.Settings) backStack.add(Screen.Settings)
     }
@@ -534,6 +533,10 @@ private fun HomeView(
     val fade = motion.defaultEffectsSpec<Float>()
     val placement = motion.defaultSpatialSpec<IntOffset>()
     val reveal = rememberTopReveal(listState, barState)
+    val inputModeManager = LocalInputModeManager.current
+    LaunchedEffect(Unit) {
+        if (inputModeManager.inputMode == InputMode.Keyboard) focus.requestFocus()
+    }
     val on = uiState.tunnel != TunnelState.Off
     val lockdown = uiState.tunnel == TunnelState.Lockdown
     val mainSwitchShapes = ListItemDefaults.shapes(

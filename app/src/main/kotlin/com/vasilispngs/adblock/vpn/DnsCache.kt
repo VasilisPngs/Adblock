@@ -10,6 +10,7 @@ private const val RCODE_NOERROR = 0
 private const val RCODE_NXDOMAIN = 3
 private const val HEADER_SIZE = 12
 private const val POINTER_MASK = 0xC0
+private const val MIN_UDP_PAYLOAD = 512
 
 internal class DnsCache(
     private val maxEntries: Int = MAX_CACHE_ENTRIES,
@@ -23,7 +24,8 @@ internal class DnsCache(
         val authenticData: Boolean,
         val checkingDisabled: Boolean,
         val edns: Boolean,
-        val dnssecOk: Boolean
+        val dnssecOk: Boolean,
+        val udpPayloadSize: Int = MIN_UDP_PAYLOAD
     )
 
     private class Entry(
@@ -65,8 +67,12 @@ internal class DnsCache(
         val parsed = inspectResponse(response) ?: return
         val now = clockNanos()
         val ttlSeconds = parsed.ttlSeconds.coerceIn(MIN_TTL_SECONDS, MAX_TTL_SECONDS)
+        val stored = response.copyOf()
+        for (index in parsed.clampedOffsets.indices) {
+            stored.put32(parsed.clampedOffsets[index], parsed.clampedTtls[index])
+        }
         val entry = Entry(
-            response = response.copyOf(),
+            response = stored,
             ttlOffsets = parsed.ttlOffsets,
             storedAtNanos = now,
             expiresAtNanos = now + ttlSeconds * NANOS_PER_SECOND
@@ -99,12 +105,15 @@ internal class DnsCache(
         val qClass = message.u16(offset + 2)
         var cursor = offset + 4
         var dnssecOk = false
+        var udpPayloadSize = MIN_UDP_PAYLOAD
         val edns = arCount == 1
         if (edns) {
             if (cursor >= message.size || message[cursor] != 0.toByte()) return null
             cursor += 1
             if (cursor + 10 != message.size) return null
             if (message.u16(cursor) != OPT_TYPE) return null
+            if (message[cursor + 4] != 0.toByte() || message[cursor + 5] != 0.toByte()) return null
+            udpPayloadSize = maxOf(MIN_UDP_PAYLOAD, message.u16(cursor + 2))
             val optFlags = message.u16(cursor + 6)
             val rdLength = message.u16(cursor + 8)
             if (rdLength != 0) return null
@@ -120,11 +129,17 @@ internal class DnsCache(
             authenticData = (flags and 0x0020) != 0,
             checkingDisabled = (flags and 0x0010) != 0,
             edns = edns,
-            dnssecOk = dnssecOk
+            dnssecOk = dnssecOk,
+            udpPayloadSize = udpPayloadSize
         )
     }
 
-    private class ParsedResponse(val ttlSeconds: Long, val ttlOffsets: IntArray)
+    private class ParsedResponse(
+        val ttlSeconds: Long,
+        val ttlOffsets: IntArray,
+        val clampedOffsets: IntArray,
+        val clampedTtls: LongArray
+    )
 
     private fun inspectResponse(message: ByteArray): ParsedResponse? {
         if (message.size < HEADER_SIZE) return null
@@ -146,6 +161,8 @@ internal class DnsCache(
         }
 
         val offsets = ArrayList<Int>(anCount + nsCount + arCount)
+        val clampedOffsets = ArrayList<Int>(1)
+        val clampedTtls = ArrayList<Long>(1)
         var minTtl = Long.MAX_VALUE
         val totalRrs = anCount + nsCount + arCount
         for (index in 0 until totalRrs) {
@@ -158,12 +175,18 @@ internal class DnsCache(
             val rdLength = message.u16(cursor + 8)
             val rdataStart = cursor + 10
             if (rdataStart + rdLength > message.size) return null
-            if (type != OPT_TYPE) {
+            if (type == OPT_TYPE) {
+                if ((message[ttlOffset].toInt() and 0xFF) != 0) return null
+            } else {
                 offsets += ttlOffset
                 var effectiveTtl = ttl
                 if (type == SOA_TYPE && (rcode == RCODE_NXDOMAIN || anCount == 0)) {
                     soaMinimum(message, rdataStart, rdataStart + rdLength)?.let { minimum ->
-                        if (minimum < effectiveTtl) effectiveTtl = minimum
+                        if (minimum < effectiveTtl) {
+                            effectiveTtl = minimum
+                            clampedOffsets += ttlOffset
+                            clampedTtls += minimum
+                        }
                     }
                 }
                 if (effectiveTtl < minTtl) minTtl = effectiveTtl
@@ -171,7 +194,7 @@ internal class DnsCache(
             cursor = rdataStart + rdLength
         }
         if (offsets.isEmpty() || minTtl == 0L || minTtl == Long.MAX_VALUE) return null
-        return ParsedResponse(minTtl, offsets.toIntArray())
+        return ParsedResponse(minTtl, offsets.toIntArray(), clampedOffsets.toIntArray(), clampedTtls.toLongArray())
     }
 
     private fun soaMinimum(message: ByteArray, start: Int, end: Int): Long? {

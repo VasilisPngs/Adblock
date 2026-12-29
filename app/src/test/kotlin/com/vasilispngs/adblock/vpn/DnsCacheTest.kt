@@ -67,6 +67,39 @@ class DnsCacheTest {
         assertNull(cache.get(msbQuery))
     }
 
+    @Test
+    fun `validates EDNS version and extended RCODE, separates UDP payload size, and clamps negative SOA TTL`() {
+        assertNull(cache.queryKey(ednsQuery("ver.example", version = 1)))
+        assertNull(cache.queryKey(ednsQuery("ext.example", extRcode = 1)))
+
+        val large = ednsQuery("edns.example", udpSize = 1232)
+        val small = ednsQuery("edns.example", udpSize = 512)
+        cache.put(large, aRecordResponse(addressQuery("edns.example"), ttl = 60))
+        assertNotNull(cache.get(large))
+        assertNull(cache.get(small))
+
+        val badversQuery = addressQuery("badvers.example")
+        val badversResponse = aRecordResponse(badversQuery, ttl = 60).apply {
+            this[11] = 1
+        } + optRecord(udpSize = 1232, extRcode = 1, version = 0)
+        cache.put(badversQuery, badversResponse)
+        assertNull(cache.get(badversQuery))
+
+        val nxQuery = addressQuery("missing.example")
+        cache.put(nxQuery, nxdomainSoaResponse(nxQuery, soaTtl = 300, soaMinimum = 45))
+        val firstHit = cache.get(nxQuery)
+        assertNotNull(firstHit)
+        assertEquals(45L, u32(firstHit!!, nxQuery.size + 6))
+
+        nowSeconds = 20
+        val secondHit = cache.get(nxQuery)
+        assertNotNull(secondHit)
+        assertEquals(25L, u32(secondHit!!, nxQuery.size + 6))
+
+        nowSeconds = 45
+        assertNull(cache.get(nxQuery))
+    }
+
     private fun aRecordResponse(query: ByteArray, ttl: Int): ByteArray {
         val headerAndQuestion = query.copyOf().apply {
             this[2] = 0x81.toByte()
@@ -82,6 +115,46 @@ class DnsCacheTest {
             93, 184.toByte(), 216.toByte(), 34
         )
         return headerAndQuestion + answer
+    }
+
+    private fun ednsQuery(name: String, udpSize: Int = 1232, extRcode: Int = 0, version: Int = 0): ByteArray {
+        val base = addressQuery(name).apply {
+            this[11] = 1
+        }
+        return base + optRecord(udpSize = udpSize, extRcode = extRcode, version = version)
+    }
+
+    private fun optRecord(udpSize: Int, extRcode: Int, version: Int): ByteArray = byteArrayOf(
+        0x00,
+        0x00, 0x29,
+        (udpSize ushr 8).toByte(), udpSize.toByte(),
+        extRcode.toByte(),
+        version.toByte(),
+        0x00, 0x00,
+        0x00, 0x00
+    )
+
+    private fun nxdomainSoaResponse(query: ByteArray, soaTtl: Int, soaMinimum: Int): ByteArray {
+        val headerAndQuestion = query.copyOf().apply {
+            this[2] = 0x81.toByte()
+            this[3] = 0x83.toByte()
+            this[9] = 1
+        }
+        val soa = byteArrayOf(
+            0xC0.toByte(), 0x0C,
+            0x00, 0x06,
+            0x00, 0x01,
+            (soaTtl ushr 24).toByte(), (soaTtl ushr 16).toByte(), (soaTtl ushr 8).toByte(), soaTtl.toByte(),
+            0x00, 0x16,
+            0x00,
+            0x00,
+            0x00, 0x00, 0x00, 0x01,
+            0x00, 0x00, 0x00, 0x01,
+            0x00, 0x00, 0x00, 0x01,
+            0x00, 0x00, 0x00, 0x01,
+            (soaMinimum ushr 24).toByte(), (soaMinimum ushr 16).toByte(), (soaMinimum ushr 8).toByte(), soaMinimum.toByte()
+        )
+        return headerAndQuestion + soa
     }
 
     private fun u32(bytes: ByteArray, offset: Int): Long =

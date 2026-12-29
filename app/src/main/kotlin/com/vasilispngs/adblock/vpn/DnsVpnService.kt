@@ -9,6 +9,7 @@ import android.content.pm.ServiceInfo
 import android.content.res.Resources
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
@@ -31,7 +32,7 @@ import kotlin.concurrent.thread
 class DnsVpnService : VpnService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val container by lazy { appContainer }
-    private val cache = DnsCache()
+    private val cache = DnsCache(clockNanos = SystemClock::elapsedRealtimeNanos)
     private val writeLock = Any()
     private val inFlightLock = Any()
     private val inFlight = HashMap<DnsCache.Key, InFlightGroup>()
@@ -41,6 +42,7 @@ class DnsVpnService : VpnService() {
     private var wakeWrite: FileDescriptor? = null
     private var forwardThread: Thread? = null
     private var connecting: Job? = null
+    private var lastStartId = 0
 
     @Volatile
     private var server = ""
@@ -53,6 +55,7 @@ class DnsVpnService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         if (intent?.action == ACTION_STOP) {
             stop()
             return START_NOT_STICKY
@@ -210,6 +213,17 @@ class DnsVpnService : VpnService() {
             }
         } finally {
             val _ = runCatching { Os.close(wakeRead) }
+            if (this.tunnel === tunnel) {
+                mainExecutor.execute {
+                    if (this.tunnel === tunnel) {
+                        connecting?.cancel()
+                        connecting = null
+                        close()
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopServiceSelf()
+                    }
+                }
+            }
         }
     }
 
@@ -306,8 +320,16 @@ class DnsVpnService : VpnService() {
 
     private fun writePacket(target: ParcelFileDescriptor, bytes: ByteArray) {
         synchronized(writeLock) {
-            if (tunnel !== target) return
-            val _ = runCatching { Os.write(target.fileDescriptor, bytes, 0, bytes.size) }
+            while (tunnel === target) {
+                try {
+                    Os.write(target.fileDescriptor, bytes, 0, bytes.size)
+                    return
+                } catch (exception: ErrnoException) {
+                    if (exception.errno != OsConstants.EINTR) return
+                } catch (_: Exception) {
+                    return
+                }
+            }
         }
     }
 
@@ -317,7 +339,11 @@ class DnsVpnService : VpnService() {
         container.scope.launch(Dispatchers.Main.immediate) { container.preferences.setEnabled(false) }
         close()
         stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        stopServiceSelf()
+    }
+
+    private fun stopServiceSelf() {
+        if (lastStartId != 0) stopSelf(lastStartId) else stopSelf()
     }
 
     private fun close() {
