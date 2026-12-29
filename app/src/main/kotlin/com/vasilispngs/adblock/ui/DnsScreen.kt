@@ -163,6 +163,7 @@ import kotlinx.serialization.serializer
 private val CompactMargin = 16.dp
 private val ContentMargin = 16.dp
 private val WideMargin = 24.dp
+private val SnackbarMargin = 12.dp
 private val MaxListWidth = WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND.dp
 private val SmallSpacing = 8.dp
 private val HeaderSpacing = 20.dp
@@ -409,7 +410,11 @@ internal fun DnsScreen(
                     )
                 },
                 snackbarHost = {
-                    Box(modifier = Modifier.onSizeChanged { snackbarHeight = it.height }) {
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = (sideMargin - SnackbarMargin).coerceAtLeast(0.dp))
+                            .onSizeChanged { snackbarHeight = it.height }
+                    ) {
                         if (screen == current) {
                             SnackbarHost(hostState = snackbarHostState)
                         }
@@ -813,7 +818,7 @@ private fun BarAction(
         button()
     } else {
         TooltipBox(
-            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
             tooltip = { PlainTooltip { Text(text = label) } },
             state = rememberTooltipState(),
             content = button
@@ -963,7 +968,8 @@ private fun UrlDialog(
                     keyboardOptions = KeyboardOptions(
                         autoCorrectEnabled = false,
                         keyboardType = KeyboardType.Uri,
-                        imeAction = ImeAction.Done
+                        imeAction = ImeAction.Done,
+                        showKeyboardOnFocus = !isTelevision()
                     ),
                     onKeyboardAction = { url?.let(onSave) },
                     lineLimits = TextFieldLineLimits.SingleLine
