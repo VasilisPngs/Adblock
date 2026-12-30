@@ -13,6 +13,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -182,11 +183,11 @@ class AdblockBehaviorTest {
         }
 
         compose.waitForIdle()
-        compose.onNode(hasScrollAction()).assertDoesNotExist()
+        compose.onNode(verticalScrollAction()).assertDoesNotExist()
 
         openSettings()
         compose.waitForIdle()
-        compose.onNode(hasScrollAction()).assertDoesNotExist()
+        compose.onNode(verticalScrollAction()).assertDoesNotExist()
     }
 
     @Test
@@ -315,7 +316,7 @@ class AdblockBehaviorTest {
     }
 
     @Test
-    fun tvTwoColumnLayoutNavigatesBetweenProtectionAndSettings() {
+    fun tvTabNavigationBetweenProtectionAndSettings() {
         compose.setContent {
             val inputModeManager = LocalInputModeManager.current
             LaunchedEffect(Unit) {
@@ -340,13 +341,13 @@ class AdblockBehaviorTest {
 
         compose.waitForIdle()
         compose.onNodeWithText(string(R.string.protection_off)).assertIsDisplayed()
-        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionLeft) }
+        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionUp) }
         compose.waitForIdle()
-        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) }
+        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionRight) }
         compose.waitForIdle()
         compose.onNodeWithText(string(R.string.theme)).assertIsDisplayed()
 
-        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionRight) }
+        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) }
         compose.waitForIdle()
         compose.onNodeWithText(string(R.string.theme)).assertIsDisplayed()
 
@@ -428,9 +429,12 @@ class AdblockBehaviorTest {
         }
     }
 
+    private fun verticalScrollAction(): SemanticsMatcher =
+        SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and hasScrollAction()
+
     private fun scrollToIfScrollable(matcher: SemanticsMatcher) {
-        if (compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().isNotEmpty()) {
-            compose.onNode(hasScrollAction()).performScrollToNode(matcher)
+        if (compose.onAllNodes(verticalScrollAction()).fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNode(verticalScrollAction()).performScrollToNode(matcher)
         }
     }
 

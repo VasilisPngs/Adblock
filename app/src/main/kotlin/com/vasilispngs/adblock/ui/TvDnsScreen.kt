@@ -1,13 +1,24 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(
+    ExperimentalFoundationApi::class,
+    ExperimentalMaterial3Api::class,
+    ExperimentalMaterial3ExpressiveApi::class
+)
 
 package com.vasilispngs.adblock.ui
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +32,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -46,6 +58,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text as Material3Text
 import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -59,7 +72,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.compositeOver
@@ -103,6 +115,10 @@ import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Switch
 import androidx.tv.material3.SwitchColors
 import androidx.tv.material3.SwitchDefaults
+import androidx.tv.material3.Tab
+import androidx.tv.material3.TabDefaults
+import androidx.tv.material3.TabRow
+import androidx.tv.material3.TabRowDefaults
 import androidx.tv.material3.Text
 import com.vasilispngs.adblock.R
 import com.vasilispngs.adblock.data.ThemeMode
@@ -110,8 +126,6 @@ import com.vasilispngs.adblock.vpn.TunnelState
 import com.vasilispngs.adblock.vpn.dohUrl
 import com.vasilispngs.adblock.vpn.maskDohUrl
 
-private val TvNavRailWidth = 240.dp
-private val TvPaneGap = 32.dp
 private val TvListHorizontalPadding = 16.dp
 private val TvItemSpacing = 12.dp
 private val TvSectionSpacing = 20.dp
@@ -122,9 +136,14 @@ private val TvMinTouchTarget = 48.dp
 private val TvDialogMinWidth = 320.dp
 private val TvDialogMaxWidth = 440.dp
 private val TvDialogPadding = 24.dp
-private val TvCardScale = ListItemDefaults.scale(focusedScale = 1.02f)
+private val TvCardScale = ListItemDefaults.scale(focusedScale = 1.025f)
 private val TvButtonScale = ButtonDefaults.scale(focusedScale = 1.05f)
 private val TvOutlinedButtonScale = OutlinedButtonDefaults.scale(focusedScale = 1.05f)
+
+private enum class TvTopTab(@StringRes val labelRes: Int, val screen: Screen) {
+    Protection(R.string.protection, Screen.Home),
+    Settings(R.string.settings, Screen.Settings)
+}
 
 @Composable
 internal fun TvDnsScreen(
@@ -149,7 +168,10 @@ internal fun TvDnsScreen(
     modifier: Modifier = Modifier
 ) {
     val current = backStack.last()
-    val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val activeTab = if (current == Screen.Settings) TvTopTab.Settings else TvTopTab.Protection
+    val motion = MaterialTheme.motionScheme
+    val fade = motion.defaultEffectsSpec<Float>()
+    val spatial = motion.defaultSpatialSpec<IntOffset>()
     val snackbarFocus = remember { FocusRequester() }
     val snackbarAction = snackbarHostState.currentSnackbarData?.visuals?.actionLabel != null
     val activeContentFocus = if (current == Screen.Home) homeFocus else settingsFocus
@@ -168,117 +190,79 @@ internal fun TvDnsScreen(
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val wide = maxWidth >= 600.dp
             val horizontalOverscan = if (wide) TvOverscanHorizontal else TvListHorizontalPadding
-            val railWidth = if (wide) TvNavRailWidth else (maxWidth * 0.36f).coerceAtMost(TvNavRailWidth)
-            val paneGap = if (wide) TvPaneGap else TvItemSpacing
+            val bottomPadding = TvListHorizontalPadding + with(density) { snackbarHeight.toDp() }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = horizontalOverscan, vertical = TvOverscanVertical)
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = TvSectionSpacing),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_shield),
-                            contentDescription = null,
-                            tint = TvMaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(TvBrandIconSize)
-                        )
-                        Spacer(modifier = Modifier.width(SmallSpacing))
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            style = TvMaterialTheme.typography.titleMedium,
-                            color = TvMaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    TvTopBar(
+                        activeTab = activeTab,
+                        showBrand = wide,
+                        onFocusTab = { tab ->
+                            if (tab != activeTab) onSelectScreen(tab.screen)
+                        },
+                        onClickTab = { tab ->
+                            onSelectScreen(tab.screen)
+                            focusContent = true
+                        }
+                    )
+
+                    Spacer(modifier = Modifier.height(TvSectionSpacing))
+
+                    val paneContent: @Composable (Screen) -> Unit = { screen ->
+                        when (screen) {
+                            Screen.Home -> TvProtectionPane(
+                                listState = homeListState,
+                                focus = homeFocus,
+                                snackbarFocus = snackbarFocus,
+                                snackbarAction = snackbarAction,
+                                focusContent = focusContent,
+                                onFocusConsumed = { focusContent = false },
+                                bottomPadding = bottomPadding,
+                                uiState = uiState,
+                                onEnabledChange = onEnabledChange,
+                                onUrl = onUrl,
+                                onRetryServer = onRetryServer,
+                                onPrivateDns = onPrivateDns,
+                                onVpnSettings = onVpnSettings,
+                                onBatteryOptimization = onBatteryOptimization,
+                                onAppSettings = onAppSettings
+                            )
+
+                            Screen.Settings -> TvSettingsPane(
+                                listState = settingsListState,
+                                focus = settingsFocus,
+                                snackbarFocus = snackbarFocus,
+                                snackbarAction = snackbarAction,
+                                focusContent = focusContent,
+                                onFocusConsumed = { focusContent = false },
+                                bottomPadding = bottomPadding,
+                                themeMode = themeMode,
+                                onTheme = onTheme
+                            )
+                        }
                     }
 
-                    Row(modifier = Modifier.fillMaxSize()) {
-                        Column(
-                            modifier = Modifier
-                                .width(railWidth)
-                                .fillMaxHeight()
-                                .focusRestorer(),
-                            verticalArrangement = Arrangement.spacedBy(SmallSpacing)
-                        ) {
-                            TvNavItem(
-                                icon = R.drawable.ic_shield,
-                                label = R.string.protection,
-                                selected = current == Screen.Home,
-                                onFocus = { onSelectScreen(Screen.Home) },
-                                onClick = {
-                                    onSelectScreen(Screen.Home)
-                                    focusContent = true
-                                }
-                            )
-                            TvNavItem(
-                                icon = R.drawable.ic_settings,
-                                label = R.string.settings,
-                                selected = current == Screen.Settings,
-                                onFocus = { onSelectScreen(Screen.Settings) },
-                                onClick = {
-                                    onSelectScreen(Screen.Settings)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        TvPivotScroll {
+                            NavDisplay(
+                                backStack = backStack,
+                                modifier = Modifier.fillMaxSize(),
+                                onBack = {
+                                    onBack()
                                     focusContent = true
                                 },
-                                modifier = Modifier.focusProperties {
-                                    if (snackbarAction) down = snackbarFocus
-                                }
-                            )
+                                transitionSpec = { tvTabTransition(initialState.key, targetState.key, spatial, fade) },
+                                popTransitionSpec = { tvTabTransition(initialState.key, targetState.key, spatial, fade) },
+                                predictivePopTransitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) }
+                            ) { screen -> NavEntry(screen, content = paneContent) }
                         }
-
-                        Spacer(modifier = Modifier.width(paneGap))
-
-                        val bottomPadding = TvListHorizontalPadding + with(density) { snackbarHeight.toDp() }
-                        val paneContent: @Composable (Screen) -> Unit = { screen ->
-                            when (screen) {
-                                Screen.Home -> TvProtectionPane(
-                                    listState = homeListState,
-                                    focus = homeFocus,
-                                    snackbarFocus = snackbarFocus,
-                                    snackbarAction = snackbarAction,
-                                    focusContent = focusContent,
-                                    onFocusConsumed = { focusContent = false },
-                                    bottomPadding = bottomPadding,
-                                    uiState = uiState,
-                                    onEnabledChange = onEnabledChange,
-                                    onUrl = onUrl,
-                                    onRetryServer = onRetryServer,
-                                    onPrivateDns = onPrivateDns,
-                                    onVpnSettings = onVpnSettings,
-                                    onBatteryOptimization = onBatteryOptimization,
-                                    onAppSettings = onAppSettings
-                                )
-
-                                Screen.Settings -> TvSettingsPane(
-                                    listState = settingsListState,
-                                    focus = settingsFocus,
-                                    snackbarFocus = snackbarFocus,
-                                    snackbarAction = snackbarAction,
-                                    focusContent = focusContent,
-                                    onFocusConsumed = { focusContent = false },
-                                    bottomPadding = bottomPadding,
-                                    themeMode = themeMode,
-                                    onTheme = onTheme
-                                )
-                            }
-                        }
-                        NavDisplay(
-                            backStack = backStack,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                            onBack = {
-                                onBack()
-                                focusContent = true
-                            },
-                            transitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) },
-                            popTransitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) },
-                            predictivePopTransitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) }
-                        ) { screen -> NavEntry(screen, content = paneContent) }
                     }
                 }
 
@@ -298,44 +282,111 @@ internal fun TvDnsScreen(
     }
 }
 
+private fun tvTabIndex(sceneKey: Any): Int? =
+    TvTopTab.entries.indexOfFirst { it.screen.toString() == sceneKey }.takeIf { it >= 0 }
+
+private fun tvTabTransition(
+    fromKey: Any,
+    toKey: Any,
+    spatial: FiniteAnimationSpec<IntOffset>,
+    fade: FiniteAnimationSpec<Float>
+): ContentTransform {
+    val from = tvTabIndex(fromKey)
+    val to = tvTabIndex(toKey)
+    if (from != null && to != null && from != to) {
+        val direction = if (to > from) 1 else -1
+        return (slideInHorizontally(spatial) { it / 12 * direction } + fadeIn(fade)) togetherWith
+            (slideOutHorizontally(spatial) { -it / 12 * direction } + fadeOut(fade))
+    }
+    return fadeIn(fade) togetherWith fadeOut(fade)
+}
+
 @Composable
-private fun TvNavItem(
-    @DrawableRes icon: Int,
-    @StringRes label: Int,
-    selected: Boolean,
-    onFocus: () -> Unit,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+private fun TvPivotScroll(
+    parentFraction: Float = 0.35f,
+    childFraction: Float = 0.5f,
+    content: @Composable () -> Unit
 ) {
-    ListItem(
-        selected = selected,
-        onClick = onClick,
-        modifier = modifier
-            .fillMaxWidth()
-            .onFocusChanged { if (it.isFocused) onFocus() },
-        leadingContent = {
-            Icon(
-                painter = painterResource(icon),
-                contentDescription = null,
-                modifier = Modifier.size(ListItemDefaults.IconSizeDense)
-            )
-        },
-        headlineContent = {
-            Text(text = stringResource(label))
-        },
-        colors = ListItemDefaults.colors(
-            containerColor = Color.Transparent,
-            contentColor = TvMaterialTheme.colorScheme.onSurfaceVariant,
-            focusedContainerColor = TvMaterialTheme.colorScheme.inverseSurface,
-            focusedContentColor = TvMaterialTheme.colorScheme.inverseOnSurface,
-            selectedContainerColor = TvMaterialTheme.colorScheme.secondaryContainer,
-            selectedContentColor = TvMaterialTheme.colorScheme.onSecondaryContainer,
-            focusedSelectedContainerColor = TvMaterialTheme.colorScheme.inverseSurface,
-            focusedSelectedContentColor = TvMaterialTheme.colorScheme.inverseOnSurface
-        ),
-        scale = ListItemDefaults.scale(focusedScale = 1f),
-        shape = ListItemDefaults.shape(shape = TvMaterialTheme.shapes.medium)
+    val spec = remember(parentFraction, childFraction) {
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+                val initialTarget = (parentFraction * containerSize - childFraction * size).coerceAtLeast(0f)
+                val target = if (size <= containerSize && (containerSize - initialTarget) < size) {
+                    containerSize - size
+                } else {
+                    initialTarget
+                }
+                return offset - target
+            }
+        }
+    }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides spec, content = content)
+}
+
+@Composable
+private fun TvTopBar(
+    activeTab: TvTopTab,
+    showBrand: Boolean,
+    onFocusTab: (TvTopTab) -> Unit,
+    onClickTab: (TvTopTab) -> Unit
+) {
+    val tabColors = TabDefaults.pillIndicatorTabColors(
+        contentColor = TvMaterialTheme.colorScheme.onSurfaceVariant,
+        inactiveContentColor = TvMaterialTheme.colorScheme.onSurfaceVariant,
+        selectedContentColor = TvMaterialTheme.colorScheme.onSecondaryContainer,
+        focusedContentColor = TvMaterialTheme.colorScheme.inverseOnSurface,
+        focusedSelectedContentColor = TvMaterialTheme.colorScheme.inverseOnSurface
     )
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TabRow(
+            selectedTabIndex = activeTab.ordinal,
+            modifier = Modifier.focusRestorer(),
+            indicator = { tabPositions, doesTabRowHaveFocus ->
+                TabRowDefaults.PillIndicator(
+                    currentTabPosition = tabPositions[activeTab.ordinal],
+                    doesTabRowHaveFocus = doesTabRowHaveFocus,
+                    activeColor = TvMaterialTheme.colorScheme.inverseSurface,
+                    inactiveColor = TvMaterialTheme.colorScheme.secondaryContainer
+                )
+            }
+        ) {
+            TvTopTab.entries.forEach { tab ->
+                Tab(
+                    selected = tab == activeTab,
+                    onFocus = { onFocusTab(tab) },
+                    onClick = { onClickTab(tab) },
+                    colors = tabColors,
+                    modifier = Modifier.heightIn(min = TvMinTouchTarget)
+                ) {
+                    Text(
+                        text = stringResource(tab.labelRes),
+                        style = TvMaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                    )
+                }
+            }
+        }
+
+        if (showBrand) {
+            Spacer(modifier = Modifier.weight(1f))
+            Icon(
+                painter = painterResource(R.drawable.ic_shield),
+                contentDescription = null,
+                tint = TvMaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(TvBrandIconSize)
+            )
+            Spacer(modifier = Modifier.width(SmallSpacing))
+            Text(
+                text = stringResource(R.string.app_name),
+                style = TvMaterialTheme.typography.titleMedium,
+                color = TvMaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
 }
 
 @Composable
