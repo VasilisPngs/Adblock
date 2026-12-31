@@ -351,7 +351,9 @@ internal fun DnsScreen(
         }
     }
     val handleEnabledChange: (Boolean) -> Unit = { enabled ->
-        if (enabled && uiState.url.isEmpty()) {
+        if (enabled && uiState.checkingUrl) {
+            Unit
+        } else if (enabled && uiState.url.isEmpty()) {
             enableAfterSave = true
             editing = true
         } else {

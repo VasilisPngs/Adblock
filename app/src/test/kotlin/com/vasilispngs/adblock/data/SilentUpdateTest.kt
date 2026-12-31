@@ -286,6 +286,54 @@ class SilentUpdateTest {
         assertEquals(SelfUpdate.Idle, updater.status.value)
     }
 
+    @Test
+    fun `refreshes release metadata when retrying after rolling tag update`() = runTest {
+        val source = File(context.cacheDir, "installed.apk").apply { writeText("installed-apk") }
+        context.applicationInfo.sourceDir = source.path
+        val v3Bytes = "release-v3-apk"
+        val v3Digest = v3Bytes.byteInputStream().use(::sha256)
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val responses = ArrayDeque(
+            listOf(
+                FakeResponse(
+                    code = HttpURLConnection.HTTP_OK,
+                    headers = mapOf("ETag" to "\"v2\"", "Cache-Control" to "public, max-age=60"),
+                    body = releaseBody("sha256:stale-v2")
+                ),
+                FakeResponse(code = HttpURLConnection.HTTP_OK, body = v3Bytes),
+                FakeResponse(
+                    code = HttpURLConnection.HTTP_OK,
+                    headers = mapOf("ETag" to "\"v3\"", "Cache-Control" to "public, max-age=60"),
+                    body = releaseBody(v3Digest)
+                ),
+                FakeResponse(code = HttpURLConnection.HTTP_OK, body = v3Bytes)
+            )
+        )
+        Session.statuses += listOf(status(PackageInstaller.STATUS_SUCCESS))
+        val updater = SelfUpdater(
+            context = context,
+            scope = this,
+            open = { url -> FakeConnection(url, responses.removeFirst()) },
+            now = { 0L },
+            ioDispatcher = dispatcher
+        )
+
+        updater.check()
+        testScheduler.advanceUntilIdle()
+        assertEquals(SelfUpdate.Available, updater.status.value)
+
+        updater.update()
+        testScheduler.advanceUntilIdle()
+        assertEquals(SelfUpdate.Failed, updater.status.value)
+
+        updater.update()
+        testScheduler.advanceUntilIdle()
+        shadowOf(Looper.getMainLooper()).idle()
+        testScheduler.advanceUntilIdle()
+        assertEquals(SelfUpdate.Installing, updater.status.value)
+        assertTrue(responses.isEmpty())
+    }
+
     private suspend fun TestScope.commit(): SelfUpdate.Failed? {
         File(context.cacheDir, "Adblock.apk").writeText("apk")
         val updater = SelfUpdater(context, backgroundScope, { url -> url.openConnection() })

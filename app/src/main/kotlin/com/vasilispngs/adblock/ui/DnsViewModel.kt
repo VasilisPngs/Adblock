@@ -161,6 +161,7 @@ class DnsViewModel(
     }
 
     fun turnOn() {
+        if (request.value.checkingUrl) return
         val server = dohUrl(uiState.value.url) ?: return
         probe?.cancel()
         request.update { it.copy(starting = true) }

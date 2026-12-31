@@ -6,7 +6,6 @@
 
 package com.vasilispngs.adblock.ui
 
-import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.FiniteAnimationSpec
@@ -17,6 +16,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -175,7 +175,7 @@ internal fun TvDnsScreen(
     val snackbarFocus = remember { FocusRequester() }
     val snackbarAction = snackbarHostState.currentSnackbarData?.visuals?.actionLabel != null
     val activeContentFocus = if (current == Screen.Home) homeFocus else settingsFocus
-    var focusContent by remember { mutableStateOf(true) }
+    var focusTarget by remember { mutableStateOf<Screen?>(Screen.Home) }
     var snackbarHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
 
@@ -201,11 +201,12 @@ internal fun TvDnsScreen(
                         activeTab = activeTab,
                         showBrand = wide,
                         onFocusTab = { tab ->
+                            focusTarget = null
                             if (tab != activeTab) onSelectScreen(tab.screen)
                         },
                         onClickTab = { tab ->
                             onSelectScreen(tab.screen)
-                            focusContent = true
+                            focusTarget = tab.screen
                         }
                     )
 
@@ -218,8 +219,8 @@ internal fun TvDnsScreen(
                                 focus = homeFocus,
                                 snackbarFocus = snackbarFocus,
                                 snackbarAction = snackbarAction,
-                                focusContent = focusContent,
-                                onFocusConsumed = { focusContent = false },
+                                focusContent = focusTarget == Screen.Home,
+                                onFocusConsumed = { if (focusTarget == Screen.Home) focusTarget = null },
                                 bottomPadding = bottomPadding,
                                 uiState = uiState,
                                 onEnabledChange = onEnabledChange,
@@ -236,8 +237,8 @@ internal fun TvDnsScreen(
                                 focus = settingsFocus,
                                 snackbarFocus = snackbarFocus,
                                 snackbarAction = snackbarAction,
-                                focusContent = focusContent,
-                                onFocusConsumed = { focusContent = false },
+                                focusContent = focusTarget == Screen.Settings,
+                                onFocusConsumed = { if (focusTarget == Screen.Settings) focusTarget = null },
                                 bottomPadding = bottomPadding,
                                 themeMode = themeMode,
                                 onTheme = onTheme
@@ -256,12 +257,12 @@ internal fun TvDnsScreen(
                                 modifier = Modifier.fillMaxSize(),
                                 onBack = {
                                     onBack()
-                                    focusContent = true
+                                    focusTarget = backStack.lastOrNull()
                                 },
                                 transitionSpec = { tvTabTransition(initialState.key, targetState.key, spatial, fade) },
                                 popTransitionSpec = { tvTabTransition(initialState.key, targetState.key, spatial, fade) },
                                 predictivePopTransitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) }
-                            ) { screen -> NavEntry(screen, content = paneContent) }
+                            ) { screen -> NavEntry(screen, contentKey = screen.toString(), content = paneContent) }
                         }
                     }
                 }
@@ -330,6 +331,7 @@ private fun TvTopBar(
     onFocusTab: (TvTopTab) -> Unit,
     onClickTab: (TvTopTab) -> Unit
 ) {
+    val tabFocus = remember { List(TvTopTab.entries.size) { FocusRequester() } }
     val tabColors = TabDefaults.pillIndicatorTabColors(
         contentColor = TvMaterialTheme.colorScheme.onSurfaceVariant,
         inactiveContentColor = TvMaterialTheme.colorScheme.onSurfaceVariant,
@@ -344,7 +346,9 @@ private fun TvTopBar(
     ) {
         TabRow(
             selectedTabIndex = activeTab.ordinal,
-            modifier = Modifier.focusRestorer(),
+            modifier = Modifier
+                .focusProperties { onEnter = { tabFocus[activeTab.ordinal].requestFocusSafely() } }
+                .focusGroup(),
             indicator = { tabPositions, doesTabRowHaveFocus ->
                 TabRowDefaults.PillIndicator(
                     currentTabPosition = tabPositions[activeTab.ordinal],
@@ -360,7 +364,9 @@ private fun TvTopBar(
                     onFocus = { onFocusTab(tab) },
                     onClick = { onClickTab(tab) },
                     colors = tabColors,
-                    modifier = Modifier.heightIn(min = TvMinTouchTarget)
+                    modifier = Modifier
+                        .heightIn(min = TvMinTouchTarget)
+                        .focusRequester(tabFocus[tab.ordinal])
                 ) {
                     Text(
                         text = stringResource(tab.labelRes),
@@ -423,7 +429,6 @@ private fun TvProtectionPane(
     val on = uiState.tunnel != TunnelState.Off
     val lockdown = uiState.tunnel == TunnelState.Lockdown
     val locked = uiState.tunnel == TunnelState.AlwaysOn || lockdown
-    val lockedWithoutSettings = locked && !uiState.vpnSettings
     val rows = buildList {
         add(HomeRow.Url)
         if (uiState.serverFailure != null) add(HomeRow.ServerFailure)
@@ -460,6 +465,7 @@ private fun TvProtectionPane(
                 userScrollEnabled = canScroll,
                 modifier = Modifier
                     .fillMaxSize()
+                    .focusRequester(focus)
                     .focusRestorer(),
                 contentPadding = PaddingValues(
                     start = TvListHorizontalPadding,
@@ -483,7 +489,6 @@ private fun TvProtectionPane(
                                 onClick = onVpnSettings,
                                 interactionSource = interactionSource,
                                 modifier = animated
-                                    .focusRequester(focus)
                                     .semantics { onClick(label = openVpnSettings, action = null) },
                                 headlineContent = { Text(text = stringResource(uiState.tunnel.labelRes)) },
                                 trailingContent = {
@@ -538,7 +543,6 @@ private fun TvProtectionPane(
                             onClick = { onEnabledChange(!on) },
                             interactionSource = interactionSource,
                             modifier = animated
-                                .focusRequester(focus)
                                 .semantics {
                                     role = Role.Switch
                                     toggleableState = ToggleableState(on)
@@ -571,18 +575,13 @@ private fun TvProtectionPane(
                             }
                         )
                         .animateItem(fade, placement, fade)
-                    val cardModifier = if (row == HomeRow.Url && lockedWithoutSettings) {
-                        animated.focusRequester(focus)
-                    } else {
-                        animated
-                    }
                     when (row) {
                         HomeRow.Url -> {
                             ListItem(
                                 selected = false,
                                 onClick = onUrl,
                                 enabled = uiState.tunnel != TunnelState.Connecting && !uiState.checkingUrl,
-                                modifier = cardModifier,
+                                modifier = animated,
                                 headlineContent = { Text(text = stringResource(R.string.server_url)) },
                                 supportingContent = {
                                     Text(
@@ -749,6 +748,7 @@ private fun TvSettingsPane(
                 userScrollEnabled = canScroll,
                 modifier = Modifier
                     .fillMaxSize()
+                    .focusRequester(focus)
                     .focusRestorer(),
                 contentPadding = PaddingValues(
                     start = TvListHorizontalPadding,
@@ -775,7 +775,6 @@ private fun TvSettingsPane(
                         onClick = onTheme,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .focusRequester(focus)
                             .focusProperties { if (snackbarAction) down = snackbarFocus }
                             .animateItem(fade, placement, fade),
                         headlineContent = { Text(text = stringResource(R.string.theme)) },
@@ -829,7 +828,10 @@ private fun TvSnackbarHost(
                 )
                 if (actionLabel != null) {
                     Button(
-                        onClick = { data.performAction() },
+                        onClick = {
+                            upFocus.requestFocusSafely()
+                            data.performAction()
+                        },
                         modifier = Modifier
                             .heightIn(min = TvMinTouchTarget)
                             .focusRequester(actionFocus)
@@ -856,9 +858,13 @@ internal fun TvThemeDialog(
 
     Dialog(onDismissRequest = onDismiss, properties = dialogProperties()) {
         val windowInfo = LocalWindowInfo.current
+        var focusedOnWindow by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { focus.requestFocusSafely() }
         LaunchedEffect(windowInfo.isWindowFocused) {
-            if (windowInfo.isWindowFocused) focus.requestFocusSafely()
+            if (windowInfo.isWindowFocused && !focusedOnWindow) {
+                focusedOnWindow = true
+                focus.requestFocusSafely()
+            }
         }
         Surface(
             modifier = Modifier.widthIn(min = TvDialogMinWidth, max = TvDialogMaxWidth),
@@ -883,6 +889,7 @@ internal fun TvThemeDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .weight(1f, fill = false)
                         .verticalScroll(scrollState, enabled = scrollState.canScrollForward || scrollState.canScrollBackward)
                         .padding(vertical = 4.dp)
                         .selectableGroup(),
@@ -943,9 +950,13 @@ internal fun TvConfirmUrlDialog(
 
     Dialog(onDismissRequest = onDismiss, properties = dialogProperties()) {
         val windowInfo = LocalWindowInfo.current
+        var focusedOnWindow by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { focus.requestFocusSafely() }
         LaunchedEffect(windowInfo.isWindowFocused) {
-            if (windowInfo.isWindowFocused) focus.requestFocusSafely()
+            if (windowInfo.isWindowFocused && !focusedOnWindow) {
+                focusedOnWindow = true
+                focus.requestFocusSafely()
+            }
         }
         Surface(
             modifier = Modifier.widthIn(min = TvDialogMinWidth, max = TvDialogMaxWidth),
@@ -1014,9 +1025,13 @@ internal fun TvUrlDialog(
 
     Dialog(onDismissRequest = onDismiss, properties = dialogProperties()) {
         val windowInfo = LocalWindowInfo.current
+        var focusedOnWindow by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { focus.requestFocusSafely() }
         LaunchedEffect(windowInfo.isWindowFocused) {
-            if (windowInfo.isWindowFocused) focus.requestFocusSafely()
+            if (windowInfo.isWindowFocused && !focusedOnWindow) {
+                focusedOnWindow = true
+                focus.requestFocusSafely()
+            }
         }
         Surface(
             modifier = Modifier.widthIn(min = TvDialogMinWidth, max = TvDialogMaxWidth),

@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -98,10 +99,24 @@ class SelfUpdater(
         synchronized(lock) {
             if (release == null) return
             if (state.value != SelfUpdate.Available && state.value != SelfUpdate.Failed) return
+            val retrying = state.value == SelfUpdate.Failed
             val checking = work
             state.value = SelfUpdate.Downloading
             work = scope.launch {
                 checking?.join()
+                if (retrying) {
+                    val refreshed = try {
+                        checkRelease()
+                    } catch (_: IOException) {
+                        currentCoroutineContext().ensureActive()
+                        ReleaseCheck.Unchanged
+                    } catch (_: JSONException) {
+                        ReleaseCheck.Unchanged
+                    }
+                    if (refreshed is ReleaseCheck.Found) {
+                        synchronized(lock) { release = refreshed.release }
+                    }
+                }
                 val newer = release
                 if (newer == null) {
                     state.value = SelfUpdate.Idle
@@ -136,6 +151,7 @@ class SelfUpdater(
                 File(context.noBackupFilesDir, UPDATED_MARKER).delete()
             }
         }
+        currentCoroutineContext().ensureActive()
         val headers = etag?.let { GITHUB_HEADERS + (IF_NONE_MATCH to it) } ?: GITHUB_HEADERS
         val connection = open(URI(RELEASE_URL).toURL()) as HttpURLConnection
         connection.connectTimeout = TIMEOUT_MILLIS
@@ -169,6 +185,9 @@ class SelfUpdater(
                     throw IOException("HTTP $code")
                 }
             }
+        } catch (exception: IOException) {
+            currentCoroutineContext().ensureActive()
+            throw exception
         } finally {
             onCancel?.dispose()
             connection.disconnect()
@@ -190,6 +209,7 @@ class SelfUpdater(
             throw exception
         } catch (_: IOException) {
             apk.delete()
+            currentCoroutineContext().ensureActive()
             state.value = SelfUpdate.Failed
             return false
         }
@@ -330,6 +350,7 @@ class SelfUpdater(
         } catch (exception: URISyntaxException) {
             throw IOException(exception)
         }
+        currentCoroutineContext().ensureActive()
         val connection = open(target) as HttpURLConnection
         connection.connectTimeout = TIMEOUT_MILLIS
         connection.readTimeout = TIMEOUT_MILLIS
@@ -339,6 +360,9 @@ class SelfUpdater(
         try {
             if (connection.responseCode != HttpURLConnection.HTTP_OK) throw IOException("HTTP ${connection.responseCode}")
             return connection.inputStream.use(read)
+        } catch (exception: IOException) {
+            currentCoroutineContext().ensureActive()
+            throw exception
         } finally {
             onCancel?.dispose()
             connection.disconnect()

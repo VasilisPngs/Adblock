@@ -354,6 +354,11 @@ class AdblockBehaviorTest {
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
         compose.onNodeWithText(string(R.string.protection_off)).assertIsDisplayed()
+
+        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionUp) }
+        compose.waitForIdle()
+        compose.onNodeWithText(string(R.string.protection_off)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.theme)).assertDoesNotExist()
     }
 
     @Test
