@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.dnsPreferences: DataStore<Preferences> by preferencesDataStore(
@@ -23,9 +24,9 @@ class DnsPreferences(private val store: DataStore<Preferences>) {
 
     val url: Flow<String> = store.data.map { it[URL].orEmpty() }.distinctUntilChanged()
 
-    suspend fun currentUrl(): String = store.fetchCurrentData()[URL].orEmpty()
+    suspend fun currentUrl(): String = store.data.first()[URL].orEmpty()
 
-    suspend fun isEnabled(): Boolean = store.fetchCurrentData()[ENABLED] ?: false
+    suspend fun isEnabled(): Boolean = store.data.first()[ENABLED] ?: false
 
     suspend fun setUrl(value: String) {
         store.edit { it[URL] = value }

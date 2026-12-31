@@ -161,7 +161,7 @@ class AccessibilityTest {
     private fun show(state: DnsUiState, selfUpdate: SelfUpdate) {
         compose.setContent {
             AdblockTheme(darkTheme = dark) {
-                DnsScreen(
+                AdblockApp(
                     uiState = state,
                     snackbarHostState = remember { SnackbarHostState() },
                     onEnabledChange = {},

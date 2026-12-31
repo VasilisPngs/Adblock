@@ -6,8 +6,6 @@ import android.net.ConnectivityManager
 import android.net.http.ConnectionMigrationOptions
 import android.net.http.HttpEngine
 import android.net.http.QuicOptions
-import androidx.compose.foundation.ComposeFoundationFlags
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.material3.ComposeMaterial3Flags
 import androidx.compose.material3.ExperimentalMaterial3Api
 import com.vasilispngs.adblock.data.AppPreferences
@@ -30,10 +28,9 @@ class AdblockApplication : Application() {
     val currentTunnelState: TunnelState
         get() = if (containerLazy.isInitialized()) container.tunnel.state.value else TunnelState.Off
 
-    @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+    @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate() {
         super.onCreate()
-        ComposeFoundationFlags.isLazyLayoutBringIntoViewContentPaddingEnabled = true
         ComposeMaterial3Flags.isSnackbarStylingFixEnabled = true
         ComposeMaterial3Flags.isPrecisionPointerComponentSizingEnabled = true
     }

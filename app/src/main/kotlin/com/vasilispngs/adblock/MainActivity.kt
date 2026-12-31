@@ -12,7 +12,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.vasilispngs.adblock.ui.DnsScreen
+import com.vasilispngs.adblock.ui.AdblockApp
 import com.vasilispngs.adblock.ui.DnsViewModel
 import com.vasilispngs.adblock.ui.theme.AdblockTheme
 import com.vasilispngs.adblock.vpn.dohUrl
@@ -29,7 +29,7 @@ class MainActivity : ComponentActivity() {
             val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
             themeMode?.let { current ->
                 AdblockTheme {
-                    DnsScreen(viewModel = viewModel, themeMode = current)
+                    AdblockApp(viewModel = viewModel, themeMode = current)
                 }
                 SideEffect { ready = true }
             }

@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.appPreferences: DataStore<Preferences> by preferencesDataStore(
@@ -29,7 +30,7 @@ class AppPreferences(
         applyNightMode(mode)
     }
 
-    suspend fun restoreThemeMode(): ThemeMode = store.fetchCurrentData().themeMode().also(::applyNightMode)
+    suspend fun restoreThemeMode(): ThemeMode = store.data.first().themeMode().also(::applyNightMode)
 
     private fun Preferences.themeMode(): ThemeMode = ThemeMode.entries.firstOrNull { it.name == this[THEME_MODE] } ?: ThemeMode.System
 

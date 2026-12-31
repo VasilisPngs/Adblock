@@ -56,7 +56,7 @@ class AdblockBehaviorTest {
 
         compose.setContent {
             AdblockTheme(darkTheme = true) {
-                DnsScreen(
+                AdblockApp(
                     uiState = DnsUiState(url = SERVER, tunnel = tunnel),
                     snackbarHostState = remember { SnackbarHostState() },
                     onEnabledChange = { enabled ->
@@ -88,7 +88,7 @@ class AdblockBehaviorTest {
 
         compose.setContent {
             AdblockTheme(darkTheme = true) {
-                DnsScreen(
+                AdblockApp(
                     uiState = DnsUiState(url = "", tunnel = TunnelState.Off),
                     snackbarHostState = remember { SnackbarHostState() },
                     onEnabledChange = {},
@@ -122,7 +122,7 @@ class AdblockBehaviorTest {
 
         compose.setContent {
             AdblockTheme(darkTheme = true) {
-                DnsScreen(
+                AdblockApp(
                     uiState = DnsUiState(url = SERVER, pendingUrl = pendingUrl),
                     snackbarHostState = remember { SnackbarHostState() },
                     onEnabledChange = {},
@@ -167,7 +167,7 @@ class AdblockBehaviorTest {
     fun disablesScrollingWhenContentFitsScreen() {
         compose.setContent {
             AdblockTheme(darkTheme = true) {
-                DnsScreen(
+                AdblockApp(
                     uiState = DnsUiState(url = SERVER),
                     snackbarHostState = remember { SnackbarHostState() },
                     onEnabledChange = {},
@@ -199,7 +199,7 @@ class AdblockBehaviorTest {
 
         compose.setContent {
             AdblockTheme(darkTheme = true) {
-                DnsScreen(
+                AdblockApp(
                     uiState = DnsUiState(
                         url = SERVER,
                         tunnel = TunnelState.On,
@@ -252,7 +252,7 @@ class AdblockBehaviorTest {
 
         compose.setContent {
             AdblockTheme(darkTheme = true) {
-                DnsScreen(
+                AdblockApp(
                     uiState = DnsUiState(url = SERVER),
                     snackbarHostState = remember { SnackbarHostState() },
                     onEnabledChange = {},
@@ -288,7 +288,7 @@ class AdblockBehaviorTest {
                 inputModeManager.requestInputMode(InputMode.Keyboard)
             }
             AdblockTheme(darkTheme = true) {
-                DnsScreen(
+                AdblockApp(
                     uiState = DnsUiState(url = SERVER),
                     snackbarHostState = remember { SnackbarHostState() },
                     onEnabledChange = { enabled = it },
@@ -316,14 +316,14 @@ class AdblockBehaviorTest {
     }
 
     @Test
-    fun tvTabNavigationBetweenProtectionAndSettings() {
+    fun tvRailNavigationBetweenProtectionAndSettings() {
         compose.setContent {
             val inputModeManager = LocalInputModeManager.current
             LaunchedEffect(Unit) {
                 inputModeManager.requestInputMode(InputMode.Keyboard)
             }
             AdblockTheme(darkTheme = true) {
-                DnsScreen(
+                AdblockApp(
                     uiState = DnsUiState(url = SERVER),
                     snackbarHostState = remember { SnackbarHostState() },
                     onEnabledChange = {},
@@ -341,13 +341,13 @@ class AdblockBehaviorTest {
 
         compose.waitForIdle()
         compose.onNodeWithText(string(R.string.protection_off)).assertIsDisplayed()
-        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionUp) }
+        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionLeft) }
         compose.waitForIdle()
-        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionRight) }
+        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) }
         compose.waitForIdle()
         compose.onNodeWithText(string(R.string.theme)).assertIsDisplayed()
 
-        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) }
+        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionRight) }
         compose.waitForIdle()
         compose.onNodeWithText(string(R.string.theme)).assertIsDisplayed()
 
@@ -355,7 +355,7 @@ class AdblockBehaviorTest {
         compose.waitForIdle()
         compose.onNodeWithText(string(R.string.protection_off)).assertIsDisplayed()
 
-        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionUp) }
+        compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionLeft) }
         compose.waitForIdle()
         compose.onNodeWithText(string(R.string.protection_off)).assertIsDisplayed()
         compose.onNodeWithText(string(R.string.theme)).assertDoesNotExist()
@@ -372,7 +372,7 @@ class AdblockBehaviorTest {
                 inputModeManager.requestInputMode(InputMode.Keyboard)
             }
             AdblockTheme(darkTheme = true) {
-                DnsScreen(
+                AdblockApp(
                     uiState = DnsUiState(url = SERVER),
                     snackbarHostState = remember { SnackbarHostState() },
                     onEnabledChange = {},
