@@ -17,6 +17,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  audit:
+    name: Static audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Run static audit
+        run: python3 .github/scripts/audit.py
+
   verify:
     name: Lint, unit and accessibility tests
     runs-on: ubuntu-latest
@@ -67,6 +79,11 @@ jobs:
           ./gradlew :app:lintRelease :app:testDebugUnitTest :app:pixel10ProApi37DebugAndroidTest
           :baselineprofile:packageNonMinifiedRelease
           -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
+
+      - name: Audit phone screenshots
+        run: |
+          python3 -c "import PIL" 2>/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil)
+          python3 .github/scripts/audit-screenshots.py phone app/build/outputs/managed_device_android_test_additional_output/debug/pixel10ProApi37
 
       - name: Upload screenshots
         uses: actions/upload-artifact@v7
@@ -187,6 +204,11 @@ jobs:
           "$ADB" shell input keyevent KEYCODE_WAKEUP
           ./gradlew :app:connectedDebugAndroidTest
 
+      - name: Audit TV screenshots
+        run: |
+          python3 -c "import PIL" 2>/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil)
+          python3 .github/scripts/audit-screenshots.py tv app/build/outputs/connected_android_test_additional_output
+
       - name: Upload TV screenshots
         uses: actions/upload-artifact@v7
         with:
@@ -206,7 +228,7 @@ jobs:
   baseline:
     name: Baseline Profile (${{ matrix.test }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     strategy:
       matrix:
         test:
@@ -264,14 +286,19 @@ jobs:
           test -s release.keystore
 
       - name: Generate Baseline Profile
-        timeout-minutes: 25
+        timeout-minutes: 30
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-        run: >-
-          ./gradlew :app:generateReleaseBaselineProfile
-          -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
-          -Pandroid.testInstrumentationRunnerArguments.class=com.vasilispngs.adblock.baselineprofile.BaselineProfileGenerator#${{ matrix.test }}
+        run: |
+          cmd=(./gradlew :app:generateReleaseBaselineProfile
+            -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
+            -Pandroid.testInstrumentationRunnerArguments.class=com.vasilispngs.adblock.baselineprofile.BaselineProfileGenerator#${{ matrix.test }})
+          if ! timeout 14m "${cmd[@]}"; then
+            pkill -f 'qemu-system|emulator' || true
+            find "$HOME/.android/avd/gradle-managed" -name '*.lock' -delete 2>/dev/null || true
+            timeout 14m "${cmd[@]}"
+          fi
 
       - name: Stage Baseline Profile
         run: |
@@ -284,7 +311,7 @@ jobs:
           name: baseline-profile-${{ matrix.test }}
           path: app/src/release/generated/baselineProfiles
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 3
 
       - name: Show test results
         if: failure()
@@ -294,7 +321,7 @@ jobs:
 
   publish:
     name: Build and publish release
-    needs: [verify, verify-tv, baseline]
+    needs: [audit, verify, verify-tv, baseline]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -314,6 +341,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
         with:
           cache-read-only: true
+          dependency-graph: generate-and-submit
 
       - name: Download Baseline Profiles
         uses: actions/download-artifact@v8
@@ -344,10 +372,8 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: ./gradlew :app:assembleRelease -x :app:lintVitalRelease
 
-      - name: Check Baseline Profile in the APK
-        run: |
-          unzip -l app/build/outputs/apk/release/app-release.apk "assets/dexopt/baseline.prof" > /dev/null
-          unzip -l app/build/outputs/apk/release/app-release.apk "assets/dexopt/baseline.profm" > /dev/null
+      - name: Verify release APK
+        run: python3 .github/scripts/verify-apk.py app/build/outputs/apk/release/app-release.apk
 
       - name: Publish release
         env:
@@ -355,16 +381,40 @@ jobs:
           REPO: ${{ github.repository }}
           TAG_NAME: Adblock
         run: |
-          cp app/build/outputs/apk/release/app-release.apk Adblock.apk
+          retry() {
+            local attempt=1
+            while true; do
+              "$@" && return 0
+              if [ "$attempt" -ge 4 ]; then
+                return 1
+              fi
+              sleep $((5 * attempt))
+              attempt=$((attempt + 1))
+            done
+          }
+          cp app/build/outputs/apk/release/app-release.apk "${TAG_NAME}.apk"
           if gh release view "$TAG_NAME" --repo "$REPO" >/dev/null 2>&1; then
-            gh release upload "$TAG_NAME" Adblock.apk --repo "$REPO" --clobber
-            gh api --method PATCH "repos/$REPO/git/refs/tags/$TAG_NAME" \
+            retry gh release upload "$TAG_NAME" "${TAG_NAME}.apk" --repo "$REPO" --clobber
+            retry gh api --method PATCH "repos/$REPO/git/refs/tags/$TAG_NAME" \
               -f sha="$GITHUB_SHA" -F force=true --silent
-            gh release edit "$TAG_NAME" --repo "$REPO" --draft
-            gh release edit "$TAG_NAME" --repo "$REPO" --draft=false
+            retry gh release edit "$TAG_NAME" --repo "$REPO" --draft
+            retry gh release edit "$TAG_NAME" --repo "$REPO" --draft=false
           else
-            gh release create "$TAG_NAME" Adblock.apk \
+            retry gh release create "$TAG_NAME" "${TAG_NAME}.apk" \
               --repo "$REPO" \
               --title "Adblock" \
               --notes " "
           fi
+          check_tag() {
+            local sha
+            sha="$(gh api "repos/$REPO/git/ref/tags/$TAG_NAME" --jq '.object.sha')"
+            [ "$sha" = "$GITHUB_SHA" ]
+          }
+          check_download() {
+            local url code
+            url="$(gh release view "$TAG_NAME" --repo "$REPO" --json assets --jq ".assets[] | select(.name == \"${TAG_NAME}.apk\") | .url")"
+            code="$(curl -fsSL -r 0-0 -o /dev/null -w '%{http_code}' "$url")"
+            [ "$code" = "200" ] || [ "$code" = "206" ]
+          }
+          retry check_tag
+          retry check_download
