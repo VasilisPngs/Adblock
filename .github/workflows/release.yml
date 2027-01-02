@@ -343,6 +343,8 @@ jobs:
         with:
           cache-read-only: true
           dependency-graph: generate-and-submit
+          dependency-graph-include-projects: '^:app$'
+          dependency-graph-include-configurations: '^releaseRuntimeClasspath$'
 
       - name: Download Baseline Profiles
         uses: actions/download-artifact@v8
